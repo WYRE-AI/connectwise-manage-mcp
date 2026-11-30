@@ -42,6 +42,20 @@ const SAFE_TEXT = /^[A-Za-z0-9 ._#:/&+-]+$/;
 
 const ASSIGNMENT_AUDIT = /owner|resource|assign/i;
 
+/** ConnectWise's maximum page size; one audit page this large is treated as possibly truncated. */
+const AUDIT_PAGE_SIZE = 1000;
+
+/**
+ * True when `text` contains `reference` as a whole token: not preceded or
+ * followed by a letter or digit. ConnectWise "contains" is a substring match,
+ * so reference 123 would otherwise also match a summary that mentions 1234.
+ */
+export function mentionsReference(text: string | undefined, reference: string): boolean {
+  if (!text) return false;
+  const escaped = reference.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "i").test(text);
+}
+
 interface TicketLike {
   id?: number;
   summary?: string;
@@ -203,6 +217,8 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
   }
 
   let exactTruncated = false;
+  let substringOnly = 0;
+  let externalXRefSkipped = false;
   const exactSearch = async (conditions: string, how: string) => {
     const rows = await client.get<TicketLike[]>("/service/tickets", {
       conditions,
@@ -212,13 +228,20 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
     });
     const list = Array.isArray(rows) ? rows : [];
     if (list.length > L.maxExact) exactTruncated = true;
-    for (const t of list.slice(0, L.maxExact)) addExact(t, how);
+    for (const t of list.slice(0, L.maxExact)) {
+      if (mentionsReference(t.summary, reference) || mentionsReference(t.externalXRef, reference)) {
+        addExact(t, how);
+      } else {
+        substringOnly += 1;
+      }
+    }
   };
   try {
     await exactSearch(`summary contains "${reference}" or externalXRef contains "${reference}"`, "summary or externalXRef contains reference");
   } catch (err) {
     if (hasApiStatus(err, 400)) {
       // Some Manage versions refuse externalXRef in conditions; fall back to summary only.
+      externalXRefSkipped = true;
       notes.push("externalXRef could not be searched on this Manage instance; the exact search used the ticket summary only.");
       try {
         await exactSearch(`summary contains "${reference}"`, "summary contains reference");
@@ -230,7 +253,14 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
     }
   }
 
-  const exactTickets = [...exact.values()];
+  if (substringOnly > 0) {
+    notes.push(`${substringOnly} ticket(s) contained the reference only inside a longer number or word and were not treated as exact matches.`);
+  }
+  let exactTickets = [...exact.values()];
+  if (exactTickets.length > L.maxExact) {
+    exactTruncated = true;
+    exactTickets = exactTickets.slice(0, L.maxExact);
+  }
   const exactOwned = exactTickets.filter((t) => t.owner);
   const ownerStatus = exactTickets.length === 0
     ? "no_exact_ticket_found"
@@ -246,17 +276,20 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
       args.boardId ? `board/id = ${args.boardId}` : null,
       args.companyId ? `company/id = ${args.companyId}` : null,
     ].filter(Boolean).join(" and ");
+    // Room for every exact ticket plus maxRelated others, plus one to detect truncation.
+    const relatedPageSize = maxRelated + exact.size + 1;
     for (const term of terms) {
       try {
         const rows = await client.get<TicketLike[]>("/service/tickets", {
           conditions: `summary contains "${term}" and ${scope}`,
           orderBy: "dateEntered desc",
           page: 1,
-          pageSize: maxRelated + 1,
+          pageSize: relatedPageSize,
         });
         const list = Array.isArray(rows) ? rows : [];
-        if (list.length > maxRelated) relatedTruncated = true;
-        for (const t of list.slice(0, maxRelated)) {
+        // A full page means this term may have more matches than were read.
+        if (list.length >= relatedPageSize) relatedTruncated = true;
+        for (const t of list) {
           if (typeof t.id !== "number" || exact.has(t.id)) continue;
           const existing = related.get(t.id);
           if (existing) {
@@ -288,8 +321,14 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
   const audit = new Map<number, { status: "ok" | "unavailable"; entries: AuditEntryLike[]; error?: string; truncated?: boolean }>();
   for (const id of auditTargets) {
     try {
-      const rows = await client.get<AuditEntryLike[]>("/system/audittrail", { type: "Ticket", id });
-      const matches = (Array.isArray(rows) ? rows : []).filter((e) =>
+      const rows = await client.get<AuditEntryLike[]>("/system/audittrail", {
+        type: "Ticket",
+        id,
+        page: 1,
+        pageSize: AUDIT_PAGE_SIZE,
+      });
+      const all = Array.isArray(rows) ? rows : [];
+      const matches = all.filter((e) =>
         ASSIGNMENT_AUDIT.test(`${e.text ?? ""} ${e.auditSubType ?? ""}`));
       audit.set(id, {
         status: "ok",
@@ -299,7 +338,7 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
           auditSubType: e.auditSubType,
           text: e.text,
         })),
-        ...(matches.length > L.maxAuditEntriesPerTicket ? { truncated: true } : {}),
+        ...(matches.length > L.maxAuditEntriesPerTicket || all.length >= AUDIT_PAGE_SIZE ? { truncated: true } : {}),
       });
     } catch (err) {
       audit.set(id, { status: "unavailable", entries: [], error: errorText(err) });
@@ -330,7 +369,8 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
         : { ran: false, reason: relatedMode === "never" ? "relatedSearch=never" : terms.length === 0 ? "no terms given" : "exact ticket has a recorded owner" },
       auditChecked: auditTargets,
       truncated: exactTruncated || relatedTruncated,
-      complete: failures.length === 0 && !exactTruncated && !relatedTruncated,
+      complete: failures.length === 0 && !exactTruncated && !relatedTruncated && !externalXRefSkipped
+        && [...audit.values()].every((a) => a.status === "ok" && !a.truncated),
       failures,
       notes,
     },

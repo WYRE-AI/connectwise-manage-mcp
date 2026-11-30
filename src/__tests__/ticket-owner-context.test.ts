@@ -1,7 +1,7 @@
 // All ticket ids, references, names and summaries here are fictitious test values.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../worker.js";
-import { dedupeTerms } from "../tools/ticket-owner-context.js";
+import { dedupeTerms, mentionsReference } from "../tools/ticket-owner-context.js";
 
 const headers = {
   Accept: "application/json, text/event-stream",
@@ -121,9 +121,10 @@ describe("cw_find_ticket_owner_context", () => {
     expect(ticketSearches).toHaveLength(3);
     for (const u of ticketSearches.slice(1)) {
       expect(u.searchParams.get("conditions")).toMatch(/and dateEntered >= \[\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\]$/);
-      expect(u.searchParams.get("pageSize")).toBe("11");
+      expect(u.searchParams.get("pageSize")).toBe("13"); // maxRelated + exact tickets + 1
     }
     const audits = urls(fetchMock).filter((u) => u.pathname === `${API}/system/audittrail`);
+    expect(audits[0].searchParams.get("pageSize")).toBe("1000");
     expect(audits.map((u) => [u.searchParams.get("type"), u.searchParams.get("id")])).toEqual([
       ["Ticket", "900101"], ["Ticket", "900102"], ["Ticket", "800201"],
     ]);
@@ -174,7 +175,7 @@ describe("cw_find_ticket_owner_context", () => {
       if (url.pathname === `${API}/service/tickets`) {
         const c = url.searchParams.get("conditions") ?? "";
         if (c.includes("externalXRef")) return json({ code: "InvalidObject", message: "Invalid condition" }, 400);
-        if (c.includes("REF-TEST-77")) return json([unownedExact[0]]);
+        if (c.includes("REF-TEST-77")) return json([{ ...unownedExact[0], summary: "Vendor RMA REF-TEST-77" }]);
         return json({ message: "boom" }, 500);
       }
       if (url.pathname === `${API}/system/audittrail`) return json({ code: "Forbidden", message: "no permission" }, 403);
@@ -212,6 +213,57 @@ describe("cw_find_ticket_owner_context", () => {
     const result = await call(args);
     expect(result.isError).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not treat a longer number that merely contains the reference as an exact match", async () => {
+    routedFetch((url) => {
+      if (url.pathname === `${API}/service/tickets/4321`) return json({ message: "missing" }, 404);
+      if (url.pathname === `${API}/service/tickets`) {
+        const c = url.searchParams.get("conditions") ?? "";
+        if (c.includes('"4321"')) return json([{ id: 600001, summary: "Order 43210 shipped", owner: FAKE_OWNER }]);
+        if (c.includes("ExampleVendor")) return json([relatedB]);
+      }
+      return json([]);
+    });
+    const out = JSON.parse((await call({ reference: "4321", terms: ["ExampleVendor"], auditTickets: 0 })).content[0].text);
+    expect(out.exact.ownerStatus).toBe("no_exact_ticket_found");
+    expect(out.exact.ownerEvidence).toEqual([]);
+    expect(out.scope.notes.join(" ")).toMatch(/1 ticket\(s\) contained the reference only inside a longer number/);
+    expect(out.scope.relatedSearch.ran).toBe(true);
+    expect(out.relatedTickets.map((t: { id: number }) => t.id)).toEqual([800202]);
+  });
+
+  it("excludes exact tickets before capping related results", async () => {
+    routedFetch((url) => {
+      if (url.pathname === `${API}/service/tickets`) {
+        const c = url.searchParams.get("conditions") ?? "";
+        if (c.includes("CASE-TEST-0001")) return json([unownedExact[0]]);
+        if (c.includes("ExampleVendor")) return json([unownedExact[0], relatedA]);
+      }
+      return json([]);
+    });
+    const out = JSON.parse((await call({ reference: "CASE-TEST-0001", terms: ["ExampleVendor"], maxRelated: 1, auditTickets: 0 })).content[0].text);
+    expect(out.relatedTickets.map((t: { id: number }) => t.id)).toEqual([800201]);
+  });
+
+  it("marks the result incomplete when an audit lookup is unavailable", async () => {
+    routedFetch((url) => {
+      if (url.pathname === `${API}/service/tickets`) return json([unownedExact[0]]);
+      if (url.pathname === `${API}/system/audittrail`) return json({ message: "no permission" }, 403);
+      return json([]);
+    });
+    const out = JSON.parse((await call({ reference: "CASE-TEST-0001", relatedSearch: "never", auditTickets: 1 })).content[0].text);
+    expect(out.scope.failures).toEqual([]);
+    expect(out.exact.tickets[0].assignmentHistory.status).toBe("unavailable");
+    expect(out.scope.complete).toBe(false);
+  });
+
+  it("matches references as whole tokens", () => {
+    expect(mentionsReference("Case CASE-TEST-0001 open", "case-test-0001")).toBe(true);
+    expect(mentionsReference("Order 43210", "4321")).toBe(false);
+    expect(mentionsReference("x4321", "4321")).toBe(false);
+    expect(mentionsReference("RMA #4321.", "4321")).toBe(true);
+    expect(mentionsReference(undefined, "4321")).toBe(false);
   });
 
   it("dedupes terms case-insensitively, keeping the first spelling", () => {
