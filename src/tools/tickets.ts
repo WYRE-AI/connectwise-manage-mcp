@@ -70,7 +70,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
 
   server.tool(
     "cw_search_tickets",
-    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
+    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       conditions: z
         .string()
@@ -86,17 +86,27 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         .string()
         .optional()
         .describe("Field to order by (e.g. 'id desc')"),
+      fields: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          'Comma-separated field list to return (e.g. "id,summary,status/name,company/name,board/name,priority/name,dateEntered,closedFlag")',
+        ),
     },
     READ_ONLY,
-    async ({ conditions, customFieldConditions, page, pageSize, orderBy }) => {
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy, fields }) => {
       const result = await client.get("/service/tickets", {
         conditions,
         customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
+        fields,
       });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      // Compact JSON: pretty-print inflates a page of full tickets several times
+      // over and is the payload Copilot then has to read (EBC Group, 2026-12-01).
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );
 

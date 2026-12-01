@@ -57,7 +57,7 @@ export function getConfig(): CwManageConfig | null {
   return { baseUrl, companyId, publicKey, privateKey, clientId };
 }
 
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 55_000;
 
 /**
  * Error thrown for a non-2xx Manage response.
