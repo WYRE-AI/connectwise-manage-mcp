@@ -5,6 +5,7 @@ import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketCard, TICKET_CARD_META } from "../card.builder.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
 import { READ_ONLY, ADDITIVE_WRITE, DESTRUCTIVE_WRITE } from "./annotations.js";
+import { registerTicketOwnerContextTool } from "./ticket-owner-context.js";
 
 export function registerTicketTools(server: McpServer, client: CwManageClient) {
   server.tool(
@@ -377,4 +378,6 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       }
     },
   );
+
+  registerTicketOwnerContextTool(server, client);
 }
