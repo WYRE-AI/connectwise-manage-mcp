@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CwManageClient, hasApiStatus } from "../api-client.js";
 import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
-import { READ_ONLY, ADDITIVE_WRITE } from "./annotations.js";
+import { READ_ONLY, ADDITIVE_WRITE, DESTRUCTIVE_WRITE } from "./annotations.js";
 
 export function registerProjectTools(server: McpServer, client: CwManageClient) {
   server.tool(
@@ -192,6 +192,28 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
       if (managerId) body.manager = { id: managerId };
 
       const result = await client.post("/project/projects", body);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    "cw_update_project_ticket",
+    "Update an existing project ticket using JSON Patch operations (Manage PATCH /project/tickets/{id}). Use this for status, owner or summary changes on project tickets; cw_update_ticket is service-board only.",
+    {
+      id: z.number().describe("Project ticket ID"),
+      operations: z
+        .array(
+          z.object({
+            op: z.enum(["replace", "add", "remove"]).describe("Patch operation"),
+            path: z.string().describe("JSON path (e.g. 'status/id', 'summary')"),
+            value: z.unknown().optional().describe("New value"),
+          }),
+        )
+        .describe("Array of JSON Patch operations"),
+    },
+    DESTRUCTIVE_WRITE,
+    async ({ id, operations }) => {
+      const result = await client.patch(`/project/tickets/${id}`, operations);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
   );
