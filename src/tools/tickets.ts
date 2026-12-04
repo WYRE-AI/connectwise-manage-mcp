@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CwManageClient, hasApiStatus } from "../api-client.js";
+import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketCard, TICKET_CARD_META } from "../card.builder.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
+import { READ_ONLY, ADDITIVE_WRITE, DESTRUCTIVE_WRITE } from "./annotations.js";
 
 export function registerTicketTools(server: McpServer, client: CwManageClient) {
   server.tool(
@@ -15,6 +17,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       conditions: z.string().optional().describe("ConnectWise conditions query string"),
       orderBy: z.string().optional().describe("Field to order by (e.g. 'id asc')"),
     },
+    READ_ONLY,
     async ({ id, page, pageSize, conditions, orderBy }) => {
       const result = await client.get(`/service/tickets/${id}/configurations`, {
         page: page ?? 1,
@@ -36,6 +39,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         configurationId: z.number().int().positive().describe("Existing configuration object ID"),
       })).min(1).describe("Nonempty ordered list of configuration association changes"),
     },
+    DESTRUCTIVE_WRITE,
     async ({ id, operations }) => {
       const results = [];
       const path = `/service/tickets/${id}/configurations`;
@@ -66,12 +70,13 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
 
   server.tool(
     "cw_search_tickets",
-    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\").",
+    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       conditions: z
         .string()
         .optional()
         .describe("ConnectWise conditions query string"),
+      customFieldConditions: customFieldConditionsSchema,
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z
         .number()
@@ -81,21 +86,34 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         .string()
         .optional()
         .describe("Field to order by (e.g. 'id desc')"),
+      fields: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          'Comma-separated field list to return (e.g. "id,summary,status/name,company/name,board/name,priority/name,dateEntered,closedFlag")',
+        ),
     },
-    async ({ conditions, page, pageSize, orderBy }) => {
+    READ_ONLY,
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy, fields }) => {
       const result = await client.get("/service/tickets", {
         conditions,
+        customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
+        fields,
       });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      // Compact JSON: pretty-print inflates a page of full tickets several times
+      // over and is the payload Copilot then has to read (EBC Group, 2026-12-01).
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );
 
   server.registerTool(
     "cw_get_ticket",
     {
+      annotations: READ_ONLY,
       description: "Get a specific service ticket by ID.",
       inputSchema: {
         id: z.number().describe("Ticket ID"),
@@ -121,7 +139,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
 
   server.tool(
     "cw_create_ticket",
-    "Create a new service ticket.",
+    "Create a new service ticket. Pass siteId (see cw_list_company_sites) for a multi-site company and ownerId (a member id from cw_search_members) to assign it on creation. The automaticEmail* flags are opt-in and sent only when set; Manage's own board notification settings for new tickets still apply and are not changed by this tool.",
     {
       summary: z.string().describe("Ticket summary/title"),
       boardId: z.number().optional().describe("Service board ID"),
@@ -132,6 +150,11 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       typeId: z.number().optional().describe("Type ID"),
       subTypeId: z.number().optional().describe("SubType ID"),
       initialDescription: z.string().optional().describe("Initial ticket description"),
+      siteId: z.number().int().positive().optional().describe("Company site ID (from cw_list_company_sites)"),
+      ownerId: z.number().int().positive().optional().describe("Member ID to assign as ticket owner (from cw_search_members)"),
+      automaticEmailContactFlag: z.boolean().optional().describe("Set the ticket's Automatic Email Contact flag. Sent only when provided."),
+      automaticEmailResourceFlag: z.boolean().optional().describe("Set the ticket's Automatic Email Resource flag. Sent only when provided."),
+      automaticEmailCcFlag: z.boolean().optional().describe("Set the ticket's Automatic Email Cc flag. Sent only when provided."),
       parentTicketId: z
         .number()
         .optional()
@@ -139,7 +162,11 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
           "Parent ticket id (Manage Ticket.parentTicketId). When set, the new ticket is created as a child of this ticket. Omit to leave it unparented. Same field cw_get_ticket returns.",
         ),
     },
-    async ({ summary, boardId, companyId, contactId, statusId, priorityId, typeId, subTypeId, initialDescription, parentTicketId }) => {
+    ADDITIVE_WRITE,
+    async ({
+      summary, boardId, companyId, contactId, statusId, priorityId, typeId, subTypeId, initialDescription,
+      siteId, ownerId, automaticEmailContactFlag, automaticEmailResourceFlag, automaticEmailCcFlag, parentTicketId,
+    }) => {
       const body: Record<string, unknown> = { summary };
       if (boardId) body.board = { id: boardId };
       if (companyId) body.company = { id: companyId };
@@ -149,6 +176,11 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       if (typeId) body.type = { id: typeId };
       if (subTypeId) body.subType = { id: subTypeId };
       if (initialDescription) body.initialDescription = initialDescription;
+      if (siteId !== undefined) body.site = { id: siteId };
+      if (ownerId !== undefined) body.owner = { id: ownerId };
+      if (automaticEmailContactFlag !== undefined) body.automaticEmailContactFlag = automaticEmailContactFlag;
+      if (automaticEmailResourceFlag !== undefined) body.automaticEmailResourceFlag = automaticEmailResourceFlag;
+      if (automaticEmailCcFlag !== undefined) body.automaticEmailCcFlag = automaticEmailCcFlag;
       if (parentTicketId !== undefined) body.parentTicketId = parentTicketId;
 
       const result = await client.post("/service/tickets", body);
@@ -171,9 +203,62 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         )
         .describe("Array of JSON Patch operations"),
     },
+    DESTRUCTIVE_WRITE,
     async ({ id, operations }) => {
       const result = await client.patch(`/service/tickets/${id}`, operations);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    "cw_bundle_tickets",
+    "WRITE. Bundle service tickets by attaching child tickets to a parent ticket in a single call to Manage's attachChildren endpoint (POST /service/tickets/{parentTicketId}/attachChildren). Manage applies its own bundling rules (for example, a parent cannot itself be a child). A rejection is returned as the error with isError set; the per-child outcome of a rejected request is not reported, so check the affected tickets with cw_get_ticket before retrying. A child that is already bundled under a different parent is moved to the new parent. This attaches children only; it does not merge ticket contents and does not detach children.",
+    {
+      parentTicketId: z.number().int().positive().describe("Ticket that the children are attached to"),
+      childTicketIds: z
+        .array(z.number().int().positive())
+        .min(1)
+        .describe("Tickets to attach to the parent. Must not include the parent; duplicates are ignored."),
+    },
+    DESTRUCTIVE_WRITE,
+    async ({ parentTicketId, childTicketIds }) => {
+      if (childTicketIds.includes(parentTicketId)) {
+        return {
+          content: [{ type: "text", text: `Ticket ${parentTicketId} cannot be bundled under itself.` }],
+          isError: true,
+        };
+      }
+      const uniqueChildIds = [...new Set(childTicketIds)];
+      try {
+        // Manage's action endpoints document a { success: boolean } body, so a 2xx
+        // with success=false must not be reported as a successful bundle.
+        const response = await client.post<{ success?: boolean } | undefined>(
+          `/service/tickets/${parentTicketId}/attachChildren`,
+          { childTicketIds: uniqueChildIds },
+        );
+        if (response?.success === false) {
+          throw new Error("Manage reported success=false for attachChildren");
+        }
+      } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err);
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ parentTicketId, success: false, childTicketIds: uniqueChildIds, error }, null, 2),
+            },
+          ],
+          isError: true,
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ parentTicketId, success: true, childTicketIds: uniqueChildIds }, null, 2),
+          },
+        ],
+      };
     },
   );
 
@@ -185,6 +270,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
     },
+    READ_ONLY,
     async ({ id, page, pageSize }) => {
       try {
         const result = await client.get(`/service/tickets/${id}/allNotes`, {
@@ -209,6 +295,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
   server.registerTool(
     "cw_add_ticket_note",
     {
+      annotations: ADDITIVE_WRITE,
       description:
         "Add a note to a service ticket. Use detailDescriptionFlag for a discussion note, internalAnalysisFlag for an internal-only note, or resolutionFlag for a resolution note. Defaults to a plain discussion note. Nothing is emailed unless processNotifications is true. emailContactFlag, emailResourceFlag, and emailCcFlag never default to true and are not sent: POST /service/tickets/{id}/notes (ServiceNote) does not have those fields (they belong to TimeEntry and to the ticket automaticEmail* fields). Sending them is what returns 400. A true flag only turns on processNotifications, unless you set processNotifications yourself. An explicit processNotifications false suppresses delivery even if a flag is true. When processNotifications is true and you did not set a type flag, this tool sets detailDescriptionFlag so Manage has a place to display the note. Recipients are the ticket's automaticEmailContactFlag, automaticEmailResourceFlag, automaticEmailCcFlag, and automaticEmailCc (cw_get_ticket / cw_update_ticket), not the note. emailCc is not sent; put CC addresses on the ticket automaticEmailCc field. To email one note and then stop, turn the ticket flag on, post with processNotifications true, then turn the flag off. memberId, when set, is sent as member.id and becomes the author. Omit memberId and Manage attributes the note to the API member that authenticated the call.",
       inputSchema: {
