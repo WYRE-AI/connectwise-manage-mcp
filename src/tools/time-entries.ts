@@ -2,6 +2,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CwManageClient } from "../api-client.js";
 import { customFieldConditionsSchema } from "./custom-field-conditions.js";
+import { READ_ONLY, DESTRUCTIVE_WRITE } from "./annotations.js";
 
 export interface CreateTimeEntryInput {
   chargeToType: "ServiceTicket" | "ProjectTicket" | "ChargeCode" | "Activity";
@@ -66,6 +67,23 @@ export type TimeEntryClient = Pick<CwManageClient, "get" | "post" | "patch"> & {
   readonly connectionKey?: string;
 };
 
+/** Tail promise of each held or queued per-ticket lock; see withTicketLock. */
+const ticketLocks = new Map<string, Promise<void>>();
+
+/** Fallback lock identity for a client with no connectionKey (one id per client object). */
+const anonymousClientKeys = new WeakMap<object, string>();
+let anonymousClientCounter = 0;
+
+function clientLockKey(client: TimeEntryClient): string {
+  if (typeof client.connectionKey === "string" && client.connectionKey) return client.connectionKey;
+  let key = anonymousClientKeys.get(client);
+  if (!key) {
+    key = `client#${++anonymousClientCounter}`;
+    anonymousClientKeys.set(client, key);
+  }
+  return key;
+}
+
 /**
  * Per-ticket async lock (promise-chain mutex), in-process only.
  *
@@ -84,23 +102,11 @@ export type TimeEntryClient = Pick<CwManageClient, "get" | "post" | "patch"> & {
  * Each waiter chains on the previous tail with its rejection swallowed, so one
  * failure never poisons later callers; the map entry is deleted once the last
  * holder finishes, so idle tickets do not leak.
+ *
+ * @param key Lock key: the client's connection key plus the ticket path.
+ * @param fn The read/toggle/post/restore sequence to run while holding the lock.
+ * @returns Whatever fn resolves to; fn's rejection propagates to this caller only.
  */
-const ticketLocks = new Map<string, Promise<void>>();
-
-/** Fallback lock identity for a client with no connectionKey (one id per client object). */
-const anonymousClientKeys = new WeakMap<object, string>();
-let anonymousClientCounter = 0;
-
-function clientLockKey(client: TimeEntryClient): string {
-  if (typeof client.connectionKey === "string" && client.connectionKey) return client.connectionKey;
-  let key = anonymousClientKeys.get(client);
-  if (!key) {
-    key = `client#${++anonymousClientCounter}`;
-    anonymousClientKeys.set(client, key);
-  }
-  return key;
-}
-
 export async function withTicketLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = ticketLocks.get(key) ?? Promise.resolve();
   const run = prev.then(fn);
@@ -487,6 +493,7 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by"),
     },
+    READ_ONLY,
     async ({ conditions, customFieldConditions, page, pageSize, orderBy }) => {
       const result = await client.get("/time/entries", {
         conditions,
@@ -505,6 +512,7 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
     {
       id: z.number().describe("Time entry ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/time/entries/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -546,6 +554,10 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
         .optional()
         .describe("Default true. For service and project tickets, turn off the ticket's automaticEmail* flags matching false entry flags for the instant of the create, then restore them. false makes no ticket calls, so ConnectWise emails whoever the ticket flags say."),
     },
+    // Destructive: the default ServiceTicket/ProjectTicket path temporarily
+    // PATCHes the ticket's automaticEmail* flags; a failed restore can leave
+    // them off. Not a pure additive create.
+    DESTRUCTIVE_WRITE,
     async (input) => createTimeEntryWithEmailGuard(client, input),
   );
 
@@ -564,6 +576,7 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
         )
         .describe("JSON Patch operations applied to the time entry"),
     },
+    DESTRUCTIVE_WRITE,
     async ({ id, operations }) => {
       const result = await client.patch(`/time/entries/${id}`, operations);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -576,6 +589,7 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
     {
       id: z.number().describe("Time entry ID"),
     },
+    DESTRUCTIVE_WRITE,
     async ({ id }) => {
       await client.delete(`/time/entries/${id}`);
       return {
