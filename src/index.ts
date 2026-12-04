@@ -320,24 +320,6 @@ export async function startHttpTransport(): Promise<HttpServer> {
         return;
       }
 
-      // Reject oversized bodies up front (GHSA-f897-62hf-6gxq, WYREAI-454).
-      // After the S2S, method and credential checks so those keep their 401/405.
-      const contentLength = Number(req.headers["content-length"]);
-      if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
-        res.writeHead(413, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            error: {
-              code: -32600,
-              message: `Request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`,
-            },
-            id: null,
-          }),
-        );
-        return;
-      }
-
       // ------------------------------------------------------------------
       // Entra ID auth check
       // ------------------------------------------------------------------
@@ -415,6 +397,24 @@ export async function startHttpTransport(): Promise<HttpServer> {
             return;
           }
           configOverride = config;
+        }
+
+        // Reject oversized bodies up front (GHSA-f897-62hf-6gxq, WYREAI-454).
+        // Preserve authentication and method errors before applying the body cap.
+        const contentLength = Number(req.headers["content-length"]);
+        if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+          res.writeHead(413, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              error: {
+                code: -32600,
+                message: `Request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`,
+              },
+              id: null,
+            }),
+          );
+          return;
         }
 
         // ------------------------------------------------------------------

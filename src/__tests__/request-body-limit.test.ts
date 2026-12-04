@@ -18,6 +18,10 @@ const ENV_KEYS = [
   "MCP_HTTP_HOST",
   "AUTH_MODE",
   "MCP_OAUTH_ENABLED",
+  "AZURE_TENANT_ID",
+  "AZURE_CLIENT_ID",
+  "AZURE_AUDIENCE",
+  "MCP_SERVER_URL",
 ] as const;
 const savedEnv = new Map<string, string | undefined>();
 for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
@@ -44,10 +48,20 @@ function mintS2sHeader(secret: string): string {
   return `${message},v1=${createHmac("sha256", secret).update(message).digest("hex")}`;
 }
 
-async function start(authMode: "env" | "gateway" = "env"): Promise<number> {
+async function start(
+  authMode: "env" | "gateway" = "env",
+  oauthEnabled = false,
+): Promise<number> {
   process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
   delete process.env.MCP_ALLOW_INSECURE_DEV;
   delete process.env.MCP_OAUTH_ENABLED;
+  if (oauthEnabled) {
+    process.env.MCP_OAUTH_ENABLED = "true";
+    process.env.AZURE_TENANT_ID = "test-tenant";
+    process.env.AZURE_CLIENT_ID = "test-client";
+    process.env.AZURE_AUDIENCE = "test-audience";
+    process.env.MCP_SERVER_URL = "https://mcp.example.test";
+  }
   process.env.MCP_HTTP_HOST = "127.0.0.1";
   process.env.MCP_HTTP_PORT = "0";
   process.env.AUTH_MODE = authMode;
@@ -182,6 +196,12 @@ describe("/mcp request body cap", () => {
       true,
     );
     expect(res.status).toBe(413);
+  });
+
+  it("returns 401 for an oversized Content-Length when OAuth requires a bearer token", async () => {
+    const port = await start("env", true);
+    const headers = { "x-gateway-s2s": mintS2sHeader(S2S_SECRET) };
+    expect(await headersOnly(port, headers, "POST")).toBe(401);
   });
 
   it("accepts a valid body of exactly the cap", async () => {
