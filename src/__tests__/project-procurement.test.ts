@@ -263,4 +263,30 @@ describe("cw_search_projects active filter", () => {
     await call("cw_search_projects", { activeOnly: false });
     expect(client.calls[0].params.conditions).toBeUndefined();
   });
+  it.each([
+    ['status/name = "Closed"'],
+    ["closedFlag = true"],
+    ["closedFlag=true and company/id = 7"],
+    ['closedDate > [2026-01-01]'],
+    ['status/id in (2, 5)'],
+  ])("does not add closedFlag = false when conditions filter on project state: %s", async (conditions) => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions });
+    expect(client.calls[0].params.conditions).toBe(`(${conditions})`);
+  });
+  it("still adds the open filter when the state word is only inside a quoted value", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: 'name like "%status report%"' });
+    expect(client.calls[0].params.conditions).toBe('closedFlag = false and (name like "%status report%")');
+  });
+  it("honors an explicit activeOnly: true even when conditions filter on state", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: 'status/name = "Open"', activeOnly: true });
+    expect(client.calls[0].params.conditions).toBe('closedFlag = false and (status/name = "Open")');
+  });
+  it("honors an explicit activeOnly: false with state conditions", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "closedFlag = true", activeOnly: false });
+    expect(client.calls[0].params.conditions).toBe("(closedFlag = true)");
+  });
 });

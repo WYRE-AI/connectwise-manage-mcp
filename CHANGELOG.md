@@ -7,6 +7,7 @@
 
 ### Fixed
 
+- **`cw_search_projects` finds closed projects when you filter on state (WYREAI-1778, EpiOn).** The tool still returns open projects only by default (`closedFlag = false`), but that implicit filter used to be ANDed onto every query, so `status/name = "Closed"` or `closedFlag = true` returned an empty list with no error unless the caller also knew to pass `activeOnly: false`. When `conditions` already filters on `closedFlag`, `closedDate` or `status` (quoted values are ignored), the implicit open filter is now skipped. An explicit `activeOnly: true` or `false` is always honored. The tool and `activeOnly` descriptions say so. No new tools, auth or hosts.
 - **ITCSNY / Claude read-tool false positives.** Every registered MCP tool now advertises explicit `readOnlyHint` annotations so clients do not treat ConnectWise Manage reads as possible writes. Read tools (63) use `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`. Write tools (26) use `readOnlyHint: false`, with `destructiveHint: true` for deletes/patches/moves/irreversible posts (14, including `cw_create_time_entry` which may PATCH ticket `automaticEmail*` flags) and `destructiveHint: false` for pure creates/additive posts (12). Matches Conduit's connectwise-psa tiers (63 read / 25 write / 1 admin; `cw_close_adjustment` is the admin tool and is destructive at the MCP layer).
 
 ### Security

@@ -5,17 +5,32 @@ import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
 import { READ_ONLY, ADDITIVE_WRITE } from "./annotations.js";
 
+// Conditions that already say which projects the caller wants by state. When
+// one of these appears the implicit "closedFlag = false" would contradict it
+// (status/name = "Closed" AND closedFlag = false is always empty), so it is
+// skipped unless the caller set activeOnly explicitly. Quoted literals are
+// stripped first so name like "%status%" does not count.
+const STATE_CONDITION = /\b(closedFlag|closedDate|status)\b/i;
+
+export function conditionsSelectProjectState(conditions: string | undefined): boolean {
+  if (!conditions) return false;
+  const withoutLiterals = conditions.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "");
+  return STATE_CONDITION.test(withoutLiterals);
+}
+
 export function registerProjectTools(server: McpServer, client: CwManageClient) {
   server.tool(
     "cw_search_projects",
-    "Search projects in ConnectWise Manage. Returns active (open) projects only by default (closedFlag = false), which keeps large instances fast; set activeOnly to false to include closed projects. Use 'fields' to return only the columns you need (e.g. \"id,name,status/name,company/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
+    "Search projects in ConnectWise Manage. Returns active (open) projects only by default (closedFlag = false), which keeps large instances fast; set activeOnly to false to include closed projects. The default is skipped when 'conditions' already filters on closedFlag, closedDate or status (e.g. status/name = \"Closed\" or closedFlag = true), so closed-project queries work without activeOnly; pass activeOnly explicitly to force either behavior. Use 'fields' to return only the columns you need (e.g. \"id,name,status/name,company/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       conditions: z.string().optional().describe("ConnectWise conditions query string, ANDed with the active filter"),
       customFieldConditions: customFieldConditionsSchema,
       activeOnly: z
         .boolean()
         .optional()
-        .describe("Only open projects, closedFlag = false (default: true). Set false to include closed projects"),
+        .describe(
+          "Only open projects, closedFlag = false. Default: true, unless 'conditions' filters on closedFlag, closedDate or status, in which case the default is off. Set false to include closed projects; set true to force open-only",
+        ),
       fields: z
         .string()
         .max(1000)
@@ -28,7 +43,8 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
     READ_ONLY,
     async ({ conditions, activeOnly, fields, customFieldConditions, page, pageSize, orderBy }) => {
       const parts: string[] = [];
-      if (activeOnly ?? true) parts.push("closedFlag = false");
+      const openOnly = activeOnly ?? !conditionsSelectProjectState(conditions);
+      if (openOnly) parts.push("closedFlag = false");
       if (conditions && conditions.trim()) parts.push(`(${conditions})`);
       const result = await client.get("/project/projects", {
         conditions: parts.join(" and ") || undefined,
