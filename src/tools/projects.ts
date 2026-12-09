@@ -12,10 +12,30 @@ import { READ_ONLY, ADDITIVE_WRITE } from "./annotations.js";
 // stripped first so name like "%status%" does not count.
 const STATE_CONDITION = /\b(closedFlag|closedDate|status)\b/i;
 
+// Removes '...' and "..." literals (backslash escapes the next character) in a
+// single left-to-right pass, so the work is linear in the input length. An
+// unterminated literal runs to the end of the string and is dropped, so nothing
+// after a stray opening quote can count as a state condition.
+export function stripQuotedLiterals(conditions: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < conditions.length; i++) {
+    const ch = conditions[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 export function conditionsSelectProjectState(conditions: string | undefined): boolean {
   if (!conditions) return false;
-  const withoutLiterals = conditions.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "");
-  return STATE_CONDITION.test(withoutLiterals);
+  return STATE_CONDITION.test(stripQuotedLiterals(conditions));
 }
 
 export function registerProjectTools(server: McpServer, client: CwManageClient) {
