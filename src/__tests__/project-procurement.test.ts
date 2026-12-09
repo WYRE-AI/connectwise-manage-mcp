@@ -7,7 +7,7 @@ import {
   registerProjectProcurementTools,
   type MatchedPoLine,
 } from "../tools/project-procurement.js";
-import { registerProjectTools } from "../tools/projects.js";
+import { conditionsSelectProjectState, registerProjectTools, stripQuotedLiterals } from "../tools/projects.js";
 
 type Params = Record<string, string | number | undefined>;
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -262,5 +262,49 @@ describe("cw_search_projects active filter", () => {
     const { client, call } = setup(registerProjectTools as never);
     await call("cw_search_projects", { activeOnly: false });
     expect(client.calls[0].params.conditions).toBeUndefined();
+  });
+  it.each([
+    ['status/name = "Closed"'],
+    ["closedFlag = true"],
+    ["closedFlag=true and company/id = 7"],
+    ['closedDate > [2026-01-01]'],
+    ['status/id in (2, 5)'],
+  ])("does not add closedFlag = false when conditions filter on project state: %s", async (conditions) => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions });
+    expect(client.calls[0].params.conditions).toBe(`(${conditions})`);
+  });
+  it("still adds the open filter when the state word is only inside a quoted value", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: 'name like "%status report%"' });
+    expect(client.calls[0].params.conditions).toBe('closedFlag = false and (name like "%status report%")');
+  });
+  it("honors an explicit activeOnly: true even when conditions filter on state", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: 'status/name = "Open"', activeOnly: true });
+    expect(client.calls[0].params.conditions).toBe('closedFlag = false and (status/name = "Open")');
+  });
+  it("honors an explicit activeOnly: false with state conditions", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "closedFlag = true", activeOnly: false });
+    expect(client.calls[0].params.conditions).toBe("(closedFlag = true)");
+  });
+});
+
+describe("stripQuotedLiterals", () => {
+  it("removes double- and single-quoted literals, honoring backslash escapes", () => {
+    expect(stripQuotedLiterals('name like "%a\\"status%" and id = 1')).toBe("name like  and id = 1");
+    expect(stripQuotedLiterals("name = 'closedFlag' and x = 2")).toBe("name =  and x = 2");
+    expect(stripQuotedLiterals('a = "it\'s" and b = \'say "hi"\'')).toBe("a =  and b = ");
+  });
+  it("drops an unterminated literal through the end of the string", () => {
+    expect(stripQuotedLiterals('company/id = 7 and name like "abc and status/id = 2')).toBe("company/id = 7 and name like ");
+    expect(conditionsSelectProjectState('name like "abc and closedFlag = true')).toBe(false);
+  });
+  it("stays linear on an unterminated literal full of escaped quotes", () => {
+    const hostile = '"' + '\\"'.repeat(200_000);
+    const started = performance.now();
+    expect(conditionsSelectProjectState(hostile)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(250);
   });
 });
