@@ -93,7 +93,7 @@ describe("custom field conditions", () => {
         name === "cw_get_sales_order_products"
           ? `salesOrder/id=42 and (${CONDITIONS})`
           : name === "cw_search_projects"
-            ? `closedFlag = false and (${CONDITIONS})`
+            ? `(${CONDITIONS})`
             : CONDITIONS,
       );
     });
