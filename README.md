@@ -132,7 +132,7 @@ needed.
 - `cw_update_contact_types` — Add or remove a contact type such as "Decision Maker" (`POST` / `DELETE /company/contacts/{id}/typeAssociations`). Adding a type the contact already has does not create a duplicate.
 
 ### Projects
-- `cw_search_projects` — Search projects. Open projects only by default (`closedFlag = false`), unless `conditions` already filters on `closedFlag`, `closedDate` or `status` (e.g. `status/name = "Closed"`); pass `activeOnly: false` to include closed projects otherwise, and `fields` to trim the payload
+- `cw_search_projects` — Search projects. With no `conditions`, returns open projects only (`closedFlag = false`). With any `conditions` (e.g. `id in (264,269)` or `company/name like '%Iris%'`), returns open and closed projects that match, unless the conditions filter on `status` or `closedFlag`. Pass `activeOnly` to force open-only (`true`) or include closed (`false`), and `fields` to trim the payload
 - `cw_get_project` — Get a project by ID
 - `cw_create_project` — Create a new project
 - `cw_search_project_tickets` — Search tickets under a project

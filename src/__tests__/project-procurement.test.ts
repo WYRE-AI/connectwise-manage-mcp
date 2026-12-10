@@ -7,7 +7,7 @@ import {
   registerProjectProcurementTools,
   type MatchedPoLine,
 } from "../tools/project-procurement.js";
-import { conditionsSelectProjectState, registerProjectTools, stripQuotedLiterals } from "../tools/projects.js";
+import { appliesOpenOnlyDefault, registerProjectTools } from "../tools/projects.js";
 
 type Params = Record<string, string | number | undefined>;
 type Handler = (args: Record<string, unknown>) => Promise<{
@@ -247,15 +247,30 @@ describe("cwQuote", () => {
 });
 
 describe("cw_search_projects active filter", () => {
-  it("defaults to open projects", async () => {
+  it("defaults to open projects when no conditions are passed", async () => {
     const { client, call } = setup(registerProjectTools as never);
     await call("cw_search_projects", {});
     expect(client.calls[0].params.conditions).toBe("closedFlag = false");
   });
-  it("ANDs caller conditions with the active filter", async () => {
+  it("treats blank conditions as no conditions", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "   " });
+    expect(client.calls[0].params.conditions).toBe("closedFlag = false");
+  });
+  it("does not add the open filter to an id lookup (WYREAI-1778)", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "id in (264,269)" });
+    expect(client.calls[0].params.conditions).toBe("(id in (264,269))");
+  });
+  it("does not add the open filter to a company name search (WYREAI-1778)", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "company/name like '%Iris%'" });
+    expect(client.calls[0].params.conditions).toBe("(company/name like '%Iris%')");
+  });
+  it("passes other caller conditions through as given, with fields", async () => {
     const { client, call } = setup(registerProjectTools as never);
     await call("cw_search_projects", { conditions: "company/id = 42 or company/id = 43", fields: "id,name" });
-    expect(client.calls[0].params.conditions).toBe("closedFlag = false and (company/id = 42 or company/id = 43)");
+    expect(client.calls[0].params.conditions).toBe("(company/id = 42 or company/id = 43)");
     expect(client.calls[0].params.fields).toBe("id,name");
   });
   it("includes closed projects when activeOnly is false", async () => {
@@ -267,17 +282,23 @@ describe("cw_search_projects active filter", () => {
     ['status/name = "Closed"'],
     ["closedFlag = true"],
     ["closedFlag=true and company/id = 7"],
-    ['closedDate > [2026-01-01]'],
-    ['status/id in (2, 5)'],
-  ])("does not add closedFlag = false when conditions filter on project state: %s", async (conditions) => {
+    ["closedDate > [2026-01-01]"],
+    ["status/id in (2, 5)"],
+    ['name like "%status report%"'],
+  ])("uses state conditions as given, with no open filter: %s", async (conditions) => {
     const { client, call } = setup(registerProjectTools as never);
     await call("cw_search_projects", { conditions });
     expect(client.calls[0].params.conditions).toBe(`(${conditions})`);
   });
-  it("still adds the open filter when the state word is only inside a quoted value", async () => {
+  it("lets the caller ask for open projects only through conditions", async () => {
     const { client, call } = setup(registerProjectTools as never);
-    await call("cw_search_projects", { conditions: 'name like "%status report%"' });
-    expect(client.calls[0].params.conditions).toBe('closedFlag = false and (name like "%status report%")');
+    await call("cw_search_projects", { conditions: "closedFlag = false and company/id = 7" });
+    expect(client.calls[0].params.conditions).toBe("(closedFlag = false and company/id = 7)");
+  });
+  it("honors an explicit activeOnly: true with conditions", async () => {
+    const { client, call } = setup(registerProjectTools as never);
+    await call("cw_search_projects", { conditions: "id in (264,269)", activeOnly: true });
+    expect(client.calls[0].params.conditions).toBe("closedFlag = false and (id in (264,269))");
   });
   it("honors an explicit activeOnly: true even when conditions filter on state", async () => {
     const { client, call } = setup(registerProjectTools as never);
@@ -291,20 +312,12 @@ describe("cw_search_projects active filter", () => {
   });
 });
 
-describe("stripQuotedLiterals", () => {
-  it("removes double- and single-quoted literals, honoring backslash escapes", () => {
-    expect(stripQuotedLiterals('name like "%a\\"status%" and id = 1')).toBe("name like  and id = 1");
-    expect(stripQuotedLiterals("name = 'closedFlag' and x = 2")).toBe("name =  and x = 2");
-    expect(stripQuotedLiterals('a = "it\'s" and b = \'say "hi"\'')).toBe("a =  and b = ");
-  });
-  it("drops an unterminated literal through the end of the string", () => {
-    expect(stripQuotedLiterals('company/id = 7 and name like "abc and status/id = 2')).toBe("company/id = 7 and name like ");
-    expect(conditionsSelectProjectState('name like "abc and closedFlag = true')).toBe(false);
-  });
-  it("stays linear on an unterminated literal full of escaped quotes", () => {
-    const hostile = '"' + '\\"'.repeat(200_000);
-    const started = performance.now();
-    expect(conditionsSelectProjectState(hostile)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(250);
+describe("appliesOpenOnlyDefault", () => {
+  it("is on only when no conditions are passed and activeOnly is unset", () => {
+    expect(appliesOpenOnlyDefault(undefined, undefined)).toBe(true);
+    expect(appliesOpenOnlyDefault("", undefined)).toBe(true);
+    expect(appliesOpenOnlyDefault("id = 1", undefined)).toBe(false);
+    expect(appliesOpenOnlyDefault("id = 1", true)).toBe(true);
+    expect(appliesOpenOnlyDefault(undefined, false)).toBe(false);
   });
 });
