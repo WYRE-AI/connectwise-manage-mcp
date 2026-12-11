@@ -211,6 +211,29 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
   );
 
   server.tool(
+    "cw_update_ticket_note",
+    "Edit an existing note on a service ticket using JSON Patch (Manage PATCH /service/tickets/{ticketId}/notes/{noteId}). Paths include text, detailDescriptionFlag, internalAnalysisFlag and resolutionFlag. Editing a note sends no email.",
+    {
+      ticketId: z.number().int().positive().describe("Service ticket ID"),
+      noteId: z.number().int().positive().describe("Note ID (from cw_get_ticket_notes)"),
+      operations: z
+        .array(
+          z.object({
+            op: z.enum(["replace", "add", "remove"]).describe("Patch operation"),
+            path: z.string().describe("JSON path (e.g. 'text', 'internalAnalysisFlag')"),
+            value: z.unknown().optional().describe("New value"),
+          }),
+        )
+        .describe("Array of JSON Patch operations"),
+    },
+    DESTRUCTIVE_WRITE,
+    async ({ ticketId, noteId, operations }) => {
+      const result = await client.patch(`/service/tickets/${ticketId}/notes/${noteId}`, operations);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    },
+  );
+
+  server.tool(
     "cw_bundle_tickets",
     "WRITE. Bundle service tickets by attaching child tickets to a parent ticket in a single call to Manage's attachChildren endpoint (POST /service/tickets/{parentTicketId}/attachChildren). Manage applies its own bundling rules (for example, a parent cannot itself be a child). A rejection is returned as the error with isError set; the per-child outcome of a rejected request is not reported, so check the affected tickets with cw_get_ticket before retrying. A child that is already bundled under a different parent is moved to the new parent. This attaches children only; it does not merge ticket contents and does not detach children.",
     {
