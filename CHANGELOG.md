@@ -21,6 +21,7 @@
 
 ### Added
 
+- **Configuration item writes.** `cw_create_configuration` and `cw_update_configuration` support setting `warrantyExpirationDate` and `needsRenewalFlag` for renewal and expiration reminders. Date-time values require a timezone.
 - **WYREAI-575.** `cw_bundle_tickets` attaches one or more child tickets to a parent ticket with a single `POST /service/tickets/{parentId}/attachChildren` call, so Manage applies its own bundling rules. It is a write tool (`readOnlyHint: false`, `destructiveHint: true`, because a child already bundled under another parent is moved). A rejected request, or a 2xx response with `success: false`, is returned as the error with `isError` set. Merging ticket contents is not included: merge (`/service/tickets/{id}/merge`) is deferred to a follow-up.
 
 - **WYREAI-705 (onboarding and ticket creation depth).** `cw_list_company_sites` lists a company's sites (`GET /company/companies/{id}/sites`) so multi-site companies can be targeted. `cw_create_contact` accepts `siteId` (sent as `site.id`; omitted when unset, so Manage keeps using the company default). `cw_create_ticket` accepts `siteId`, `ownerId` (sent as `owner.id`) and the opt-in `automaticEmailContactFlag`, `automaticEmailResourceFlag` and `automaticEmailCcFlag`; each is sent only when provided and the defaults are unchanged. The board's own new-ticket notification settings in Manage are not controlled by this tool.
