@@ -112,6 +112,32 @@ export function hasApiStatus(err: unknown, ...statuses: number[]): boolean {
 /**
  * Low-level API client for ConnectWise Manage REST API.
  */
+/**
+ * `work`, or a rejection with `signal.reason` (a TimeoutError for
+ * AbortSignal.timeout) as soon as `signal` aborts, whichever comes first.
+ * `work` itself cannot be cancelled; a late rejection from it is ignored.
+ */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 export class CwManageClient {
   private readonly authHeader: string;
   private readonly clientId: string;
@@ -174,6 +200,11 @@ export class CwManageClient {
     options?: {
       body?: unknown;
       params?: Record<string, string | number | undefined>;
+      /**
+       * Abort this request after this many ms instead of REQUEST_TIMEOUT_MS.
+       * The budget covers the gateway hostname check as well as the fetch.
+       */
+      timeoutMs?: number;
     },
   ): Promise<T> {
     // Re-checked per request so a hostname re-pointed after the last call is caught.
@@ -183,8 +214,13 @@ export class CwManageClient {
     // standalone undici Agent to global fetch on the default path — mismatched
     // undici versions have broken every request before. With redirects refused
     // for gateway URLs, the window is small.
+    // A caller-set timeoutMs is a budget for the WHOLE call, hostname check
+    // included, so its clock starts here. Without one, the request keeps the
+    // REQUEST_TIMEOUT_MS fetch timeout it always had.
+    const deadline = options?.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : undefined;
     if (this.untrustedBaseUrl !== undefined) {
-      await assertSafeGatewayUrl(this.untrustedBaseUrl);
+      const check = assertSafeGatewayUrl(this.untrustedBaseUrl);
+      await (deadline ? untilAborted(check, deadline) : check);
     }
     const url = new URL(`${this.apiBase}${path}`);
 
@@ -204,7 +240,7 @@ export class CwManageClient {
       method,
       headers: this.defaultHeaders(),
       redirect: blockRedirects ? "manual" : "follow",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: deadline ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     };
 
     // Self-hosted instances with self-signed certificates: the dispatcher
@@ -265,8 +301,9 @@ export class CwManageClient {
   async get<T = unknown>(
     path: string,
     params?: Record<string, string | number | undefined>,
+    options?: { timeoutMs?: number },
   ): Promise<T> {
-    return this.request<T>("GET", path, { params });
+    return this.request<T>("GET", path, { params, timeoutMs: options?.timeoutMs });
   }
 
   /** POST helper */
