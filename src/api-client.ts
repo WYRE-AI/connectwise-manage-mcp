@@ -174,6 +174,8 @@ export class CwManageClient {
     options?: {
       body?: unknown;
       params?: Record<string, string | number | undefined>;
+      /** Abort this request after this many ms instead of REQUEST_TIMEOUT_MS. */
+      timeoutMs?: number;
     },
   ): Promise<T> {
     // Re-checked per request so a hostname re-pointed after the last call is caught.
@@ -204,7 +206,7 @@ export class CwManageClient {
       method,
       headers: this.defaultHeaders(),
       redirect: blockRedirects ? "manual" : "follow",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(options?.timeoutMs ?? REQUEST_TIMEOUT_MS),
     };
 
     // Self-hosted instances with self-signed certificates: the dispatcher
@@ -265,8 +267,9 @@ export class CwManageClient {
   async get<T = unknown>(
     path: string,
     params?: Record<string, string | number | undefined>,
+    options?: { timeoutMs?: number },
   ): Promise<T> {
-    return this.request<T>("GET", path, { params });
+    return this.request<T>("GET", path, { params, timeoutMs: options?.timeoutMs });
   }
 
   /** POST helper */

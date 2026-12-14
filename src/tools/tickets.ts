@@ -1,10 +1,24 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CwManageClient, hasApiStatus } from "../api-client.js";
+import { CwApiError, CwManageClient, hasApiStatus } from "../api-client.js";
 import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketCard, TICKET_CARD_META } from "../card.builder.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
 import { READ_ONLY, ADDITIVE_WRITE, DESTRUCTIVE_WRITE } from "./annotations.js";
+
+/**
+ * How long the /service/tickets/count call may take. It runs beside the page
+ * fetch, so a stalled count never holds the page longer than this.
+ */
+export const TICKET_COUNT_TIMEOUT_MS = 5_000;
+
+/** Short, caller-safe reason a total could not be fetched (never an upstream body). */
+export function describeCountFailure(err: unknown): string {
+  if (err instanceof CwApiError) return `HTTP ${err.status} (reference ${err.reference})`;
+  const name = (err as { name?: unknown } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return "timeout";
+  return "request failed";
+}
 
 export function registerTicketTools(server: McpServer, client: CwManageClient) {
   server.tool(
@@ -70,7 +84,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
 
   server.tool(
     "cw_search_tickets",
-    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\"). To learn how many tickets match in total (not just this page), set 'includeTotalCount': the result is then {totalCount, tickets} instead of a bare array.",
+    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\"). To learn how many tickets match in total (not just this page), set 'includeTotalCount': the result is then {totalCount, tickets} instead of a bare array. totalCount is null when the count could not be fetched, and then totalCountError says why (the ConnectWise HTTP status, 'timeout' after 5 seconds, or 'request failed'); the page is still returned.",
     {
       conditions: z
         .string()
@@ -97,7 +111,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         .boolean()
         .optional()
         .describe(
-          "When true, also return the total number of tickets matching conditions/customFieldConditions across all pages (ConnectWise GET /service/tickets/count). The result is then {totalCount, tickets}; totalCount is null if the count could not be fetched. Default false: the result is the bare ticket array.",
+          "When true, also return the total number of tickets matching conditions/customFieldConditions across all pages (ConnectWise GET /service/tickets/count). The result is then {totalCount, tickets}. If the count could not be fetched, totalCount is null and totalCountError holds the reason (e.g. 'HTTP 403 (reference ...)', 'timeout' after 5 seconds, 'request failed'); the page is still returned. Default false: the result is the bare ticket array.",
         ),
     },
     READ_ONLY,
@@ -116,14 +130,24 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         return { content: [{ type: "text", text: JSON.stringify(await listPromise) }] };
       }
       // Same filters as the list, so the total always matches the pages. The
-      // count runs alongside the page; if it fails the page is still returned
-      // (totalCount: null) rather than failing the whole search.
-      const countPromise = client
-        .get<{ count?: unknown }>("/service/tickets/count", { conditions, customFieldConditions })
-        .then((r) => (typeof r?.count === "number" && Number.isFinite(r.count) ? r.count : null))
-        .catch(() => null);
-      const [tickets, totalCount] = await Promise.all([listPromise, countPromise]);
-      return { content: [{ type: "text", text: JSON.stringify({ totalCount, tickets }) }] };
+      // count runs alongside the page with its own short timeout; if it fails
+      // or stalls the page is still returned with totalCount: null and
+      // totalCountError saying why (a 401/403/500 stays visible), rather than
+      // failing or delaying the whole search.
+      const countPromise: Promise<{ totalCount: number | null; totalCountError?: string }> = client
+        .get<{ count?: unknown }>(
+          "/service/tickets/count",
+          { conditions, customFieldConditions },
+          { timeoutMs: TICKET_COUNT_TIMEOUT_MS },
+        )
+        .then((r) =>
+          typeof r?.count === "number" && Number.isFinite(r.count)
+            ? { totalCount: r.count }
+            : { totalCount: null, totalCountError: "unexpected response" },
+        )
+        .catch((err: unknown) => ({ totalCount: null, totalCountError: describeCountFailure(err) }));
+      const [tickets, count] = await Promise.all([listPromise, countPromise]);
+      return { content: [{ type: "text", text: JSON.stringify({ ...count, tickets }) }] };
     },
   );
 

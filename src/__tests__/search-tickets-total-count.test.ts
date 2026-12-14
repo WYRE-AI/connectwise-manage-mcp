@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import worker from "../worker.js";
+import { REQUEST_TIMEOUT_MS } from "../api-client.js";
+import { TICKET_COUNT_TIMEOUT_MS } from "../tools/tickets.js";
 
 const MCP_HEADERS = {
   Accept: "application/json, text/event-stream",
@@ -40,7 +42,10 @@ async function callSearch(args: Record<string, unknown>) {
   return body.result;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const tickets = [{ id: 1, summary: "a" }, { id: 2, summary: "b" }];
 
@@ -105,7 +110,10 @@ describe("cw_search_tickets includeTotalCount", () => {
     vi.stubGlobal("fetch", fetchMock);
     const result = await callSearch({ includeTotalCount: true });
     expect(result?.isError).not.toBe(true);
-    expect(JSON.parse(result?.content?.[0]?.text ?? "")).toEqual({ totalCount: null, tickets });
+    const body = JSON.parse(result?.content?.[0]?.text ?? "");
+    expect(body.tickets).toEqual(tickets);
+    expect(body.totalCount).toBeNull();
+    expect(body.totalCountError).toMatch(/^HTTP 500 \(reference /);
   });
 
   it("returns totalCount null when the count response has no numeric count", async () => {
@@ -118,7 +126,81 @@ describe("cw_search_tickets includeTotalCount", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const result = await callSearch({ includeTotalCount: true });
-    expect(JSON.parse(result?.content?.[0]?.text ?? "").totalCount).toBeNull();
+    const body = JSON.parse(result?.content?.[0]?.text ?? "");
+    expect(body.totalCount).toBeNull();
+    expect(body.totalCountError).toBe("unexpected response");
+  });
+
+  it.each([401, 403, 500])("shows the vendor status %i in totalCountError and still returns the page", async (status) => {
+    const fetchMock = vi.fn().mockImplementation((u: string) =>
+      Promise.resolve(
+        new URL(u).pathname.endsWith("/service/tickets/count")
+          ? fakeResponse({ code: "Nope", message: "denied" }, status)
+          : fakeResponse(tickets),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await callSearch({ includeTotalCount: true });
+    expect(result?.isError).not.toBe(true);
+    const body = JSON.parse(result?.content?.[0]?.text ?? "");
+    expect(body.tickets).toEqual(tickets);
+    expect(body.totalCount).toBeNull();
+    expect(body.totalCountError).toContain(`HTTP ${status}`);
+  });
+
+  it("omits totalCountError when the count succeeds", async () => {
+    const fetchMock = vi.fn().mockImplementation((u: string) =>
+      Promise.resolve(
+        new URL(u).pathname.endsWith("/service/tickets/count") ? fakeResponse({ count: 7 }) : fakeResponse(tickets),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const body = JSON.parse((await callSearch({ includeTotalCount: true }))?.content?.[0]?.text ?? "");
+    expect(body.totalCount).toBe(7);
+    expect("totalCountError" in body).toBe(false);
+  });
+
+  it("gives the count its own short timeout and returns the page with totalCountError 'timeout' when it stalls", async () => {
+    expect(TICKET_COUNT_TIMEOUT_MS).toBe(5_000);
+    const timeouts: number[] = [];
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    // Keep the production value visible to the assertion, but shorten the wait.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      timeouts.push(ms);
+      return realTimeout(ms === TICKET_COUNT_TIMEOUT_MS ? 30 : ms);
+    });
+    const fetchMock = vi.fn().mockImplementation((u: string, init?: RequestInit) => {
+      if (new URL(u).pathname.endsWith("/service/tickets/count")) {
+        // A stalled vendor call: settles only when the request's signal aborts.
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      }
+      return Promise.resolve(fakeResponse(tickets));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const started = Date.now();
+    const result = await callSearch({ includeTotalCount: true });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(timeouts).toContain(TICKET_COUNT_TIMEOUT_MS);
+    expect(timeouts).toContain(REQUEST_TIMEOUT_MS); // the page keeps the long timeout
+    expect(result?.isError).not.toBe(true);
+    const body = JSON.parse(result?.content?.[0]?.text ?? "");
+    expect(body).toEqual({ totalCount: null, totalCountError: "timeout", tickets });
+  });
+
+  it("starts the count in parallel with the page fetch, not after it", async () => {
+    const order: string[] = [];
+    const fetchMock = vi.fn().mockImplementation((u: string) => {
+      const isCount = new URL(u).pathname.endsWith("/service/tickets/count");
+      order.push(isCount ? "count-start" : "list-start");
+      return new Promise((resolve) =>
+        setTimeout(() => resolve(fakeResponse(isCount ? { count: 2 } : tickets)), 20),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await callSearch({ includeTotalCount: true });
+    expect(order.slice(0, 2).sort()).toEqual(["count-start", "list-start"]);
   });
 
   it("returns an error (no partial result) when the ticket search itself fails", async () => {
