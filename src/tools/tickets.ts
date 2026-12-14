@@ -70,7 +70,7 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
 
   server.tool(
     "cw_search_tickets",
-    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
+    "Search service tickets in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"status/name != 'Closed'\" or \"company/name = 'Acme'\"). Use 'fields' to return only the columns you need (e.g. \"id,summary,status/name,company/name,board/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\"). To learn how many tickets match in total (not just this page), set 'includeTotalCount': the result is then {totalCount, tickets} instead of a bare array.",
     {
       conditions: z
         .string()
@@ -93,10 +93,16 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
         .describe(
           'Comma-separated field list to return (e.g. "id,summary,status/name,company/name,board/name,priority/name,dateEntered,closedFlag")',
         ),
+      includeTotalCount: z
+        .boolean()
+        .optional()
+        .describe(
+          "When true, also return the total number of tickets matching conditions/customFieldConditions across all pages (ConnectWise GET /service/tickets/count). The result is then {totalCount, tickets}; totalCount is null if the count could not be fetched. Default false: the result is the bare ticket array.",
+        ),
     },
     READ_ONLY,
-    async ({ conditions, customFieldConditions, page, pageSize, orderBy, fields }) => {
-      const result = await client.get("/service/tickets", {
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy, fields, includeTotalCount }) => {
+      const listPromise = client.get("/service/tickets", {
         conditions,
         customFieldConditions,
         page: page ?? 1,
@@ -106,7 +112,18 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
       });
       // Compact JSON: pretty-print inflates a page of full tickets several times
       // over and is the payload Copilot then has to read (EBC Group, 2026-12-01).
-      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      if (!includeTotalCount) {
+        return { content: [{ type: "text", text: JSON.stringify(await listPromise) }] };
+      }
+      // Same filters as the list, so the total always matches the pages. The
+      // count runs alongside the page; if it fails the page is still returned
+      // (totalCount: null) rather than failing the whole search.
+      const countPromise = client
+        .get<{ count?: unknown }>("/service/tickets/count", { conditions, customFieldConditions })
+        .then((r) => (typeof r?.count === "number" && Number.isFinite(r.count) ? r.count : null))
+        .catch(() => null);
+      const [tickets, totalCount] = await Promise.all([listPromise, countPromise]);
+      return { content: [{ type: "text", text: JSON.stringify({ totalCount, tickets }) }] };
     },
   );
 

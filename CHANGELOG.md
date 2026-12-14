@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **`cw_search_tickets` can return the total number of matching tickets (EBC Group).** A new optional `includeTotalCount` (default false) also calls ConnectWise's `GET /service/tickets/count` with the same `conditions` and `customFieldConditions` and returns `{ "totalCount": N, "tickets": [...] }` instead of the bare array, so a client can answer "how many tickets last month" without paging through every ticket. If the count call fails the page is still returned with `totalCount: null`. With the flag off the result is unchanged. No new tools, auth or hosts.
+
 ### Changed
 
 - **Faster ticket searches for Copilot and other clients.** `cw_search_tickets` accepts optional `fields` (passed through as ConnectWise's `fields` query parameter, same as `cw_search_projects`) so a caller can ask for just id, summary, status, company, board, priority and dates. The result is serialized as compact JSON, not pretty-printed, which shrinks a page of tickets several times. The default page size is still 25. The Manage API client timeout is 55 seconds (was 30), so a long search is not cut off before the gateway's 60-second non-Copilot deadline.
