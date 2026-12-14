@@ -189,18 +189,34 @@ describe("cw_search_tickets includeTotalCount", () => {
     expect(body).toEqual({ totalCount: null, totalCountError: "timeout", tickets });
   });
 
-  it("starts the count in parallel with the page fetch, not after it", async () => {
-    const order: string[] = [];
+  it("starts the count request while the page request is still open", async () => {
+    let releasePage!: (r: Response) => void;
+    const pageHeld = new Promise<Response>((resolve) => {
+      releasePage = resolve;
+    });
+    let pageResolved = false;
+    let markCountStarted!: (pageWasResolved: boolean) => void;
+    const countStarted = new Promise<boolean>((resolve) => {
+      markCountStarted = resolve;
+    });
     const fetchMock = vi.fn().mockImplementation((u: string) => {
-      const isCount = new URL(u).pathname.endsWith("/service/tickets/count");
-      order.push(isCount ? "count-start" : "list-start");
-      return new Promise((resolve) =>
-        setTimeout(() => resolve(fakeResponse(isCount ? { count: 2 } : tickets)), 20),
-      );
+      if (new URL(u).pathname.endsWith("/service/tickets/count")) {
+        markCountStarted(pageResolved);
+        return Promise.resolve(fakeResponse({ count: 2 }));
+      }
+      return pageHeld.then((r) => {
+        pageResolved = true;
+        return r;
+      });
     });
     vi.stubGlobal("fetch", fetchMock);
-    await callSearch({ includeTotalCount: true });
-    expect(order.slice(0, 2).sort()).toEqual(["count-start", "list-start"]);
+    const call = callSearch({ includeTotalCount: true });
+    // Resolves only if the count request is sent; a count that waited for the
+    // page would never start, because the page is held open until below.
+    expect(await countStarted).toBe(false);
+    releasePage(fakeResponse(tickets));
+    const body = JSON.parse((await call)?.content?.[0]?.text ?? "");
+    expect(body).toEqual({ totalCount: 2, tickets });
   });
 
   it("returns an error (no partial result) when the ticket search itself fails", async () => {
