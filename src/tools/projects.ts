@@ -182,25 +182,54 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
 
   server.tool(
     "cw_create_project",
-    "Create a new project.",
+    "Create a new project. ConnectWise requires name, board, company, billingMethod, estimatedStart and estimatedEnd. " +
+      "FixedFee and NotToExceed projects normally also need billingAmount.",
     {
       name: z.string().describe("Project name"),
       boardId: z.number().describe("Project board ID"),
       companyId: z.number().describe("Company ID"),
-      estimatedStart: z.string().optional().describe("Estimated start date (ISO 8601)"),
-      estimatedEnd: z.string().optional().describe("Estimated end date (ISO 8601)"),
+      billingMethod: z
+        .enum(["ActualRates", "FixedFee", "NotToExceed", "OverrideRate"])
+        .describe("How the project is billed (required by ConnectWise)"),
+      estimatedStart: z.string().describe("Estimated start date (ISO 8601, required by ConnectWise)"),
+      estimatedEnd: z.string().describe("Estimated end date (ISO 8601, required by ConnectWise)"),
+      billingAmount: z.number().optional().describe("Fixed fee or not-to-exceed amount"),
+      billingRateType: z.enum(["StaffMember", "WorkRole"]).optional().describe("Rate source for ActualRates billing"),
+      budgetHours: z.number().optional().describe("Budgeted hours"),
+      typeId: z.number().optional().describe("Project type ID"),
+      contactId: z.number().optional().describe("Primary contact ID"),
       description: z.string().optional().describe("Project description"),
       managerId: z.number().optional().describe("Project manager member ID"),
     },
     ADDITIVE_WRITE,
-    async ({ name, boardId, companyId, estimatedStart, estimatedEnd, description, managerId }) => {
+    async ({
+      name,
+      boardId,
+      companyId,
+      billingMethod,
+      estimatedStart,
+      estimatedEnd,
+      billingAmount,
+      billingRateType,
+      budgetHours,
+      typeId,
+      contactId,
+      description,
+      managerId,
+    }) => {
       const body: Record<string, unknown> = {
         name,
         board: { id: boardId },
         company: { id: companyId },
+        billingMethod,
+        estimatedStart,
+        estimatedEnd,
       };
-      if (estimatedStart) body.estimatedStart = estimatedStart;
-      if (estimatedEnd) body.estimatedEnd = estimatedEnd;
+      if (billingAmount !== undefined) body.billingAmount = billingAmount;
+      if (billingRateType) body.billingRateType = billingRateType;
+      if (budgetHours !== undefined) body.budgetHours = budgetHours;
+      if (typeId) body.type = { id: typeId };
+      if (contactId) body.contact = { id: contactId };
       if (description) body.description = description;
       if (managerId) body.manager = { id: managerId };
 
