@@ -161,6 +161,22 @@ needed.
 ### Configuration Items
 - `cw_search_configurations` — Search configuration items (assets)
 - `cw_get_configuration` — Get a configuration item by ID
+- `cw_create_configuration` — Create a configuration item
+- `cw_update_configuration` — Update a configuration item with JSON Patch or renewal fields
+
+Use `warrantyExpirationDate` and `needsRenewalFlag` for renewal and expiration reminders. Date-time values require a timezone (`Z` or an offset such as `-05:00`).
+
+Example arguments for `cw_create_configuration`
+
+```json
+{"name":"Workstation","typeId":1,"companyId":5,"warrantyExpirationDate":"2027-12-24T19:00:00-05:00","needsRenewalFlag":true}
+```
+
+Example arguments for `cw_update_configuration`
+
+```json
+{"id":42,"warrantyExpirationDate":"2027-12-25T00:00:00Z","needsRenewalFlag":false}
+```
 
 ### Service Reference Data
 - `cw_list_boards` — List service boards
