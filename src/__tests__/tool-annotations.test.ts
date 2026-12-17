@@ -39,6 +39,7 @@ const READ_TOOLS = new Set([
   "cw_get_sales_order",
   "cw_get_sales_order_products",
   "cw_get_ticket",
+  "cw_find_ticket_owner_context",
   "cw_get_ticket_configurations",
   "cw_get_ticket_notes",
   "cw_get_time_entry",
@@ -145,7 +146,7 @@ async function listTools(): Promise<ListedTool[]> {
 describe("MCP tool annotations", () => {
   it("advertises an explicit readOnlyHint on every registered tool", async () => {
     const tools = await listTools();
-    expect(tools.length).toBe(89);
+    expect(tools.length).toBe(90);
 
     const missing = tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== "boolean");
     expect(missing.map((tool) => tool.name)).toEqual([]);
@@ -182,8 +183,8 @@ describe("MCP tool annotations", () => {
     );
     expect(destructive.sort()).toEqual([...DESTRUCTIVE_WRITE_TOOLS].sort());
 
-    // Final counts for the release notes: 63 read / 26 write (12 additive + 14
-    // destructive). Conduit tiers are 63 read / 25 write / 1 admin; the admin
+    // Final counts for the release notes: 64 read / 26 write (12 additive + 14
+    // destructive). Conduit tiers are 63 read (before cw_find_ticket_owner_context) / 25 write / 1 admin; the admin
     // tool (cw_close_adjustment) is a destructive write at the MCP layer.
     // cw_create_time_entry is destructive because it may PATCH ticket flags.
     expect({
@@ -191,6 +192,6 @@ describe("MCP tool annotations", () => {
       write: write.length,
       destructive: destructive.length,
       additive: write.length - destructive.length,
-    }).toEqual({ read: 63, write: 26, destructive: 14, additive: 12 });
+    }).toEqual({ read: 64, write: 26, destructive: 14, additive: 12 });
   });
 });
