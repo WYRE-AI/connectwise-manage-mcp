@@ -134,7 +134,7 @@ needed.
 ### Projects
 - `cw_search_projects` — Search projects. With no `conditions`, returns open projects only (`closedFlag = false`). With any `conditions` (e.g. `id in (264,269)` or `company/name like '%Iris%'`), returns open and closed projects that match, unless the conditions filter on `status` or `closedFlag`. Pass `activeOnly` to force open-only (`true`) or include closed (`false`), and `fields` to trim the payload
 - `cw_get_project` — Get a project by ID
-- `cw_create_project` — Create a new project
+- `cw_create_project` — Create a new project. ConnectWise requires `name`, `boardId`, `companyId`, `billingMethod` (`ActualRates`, `FixedFee`, `NotToExceed` or `OverrideRate`) and ISO 8601 dates `estimatedStart` and `estimatedEnd` (e.g. `2027-01-04T00:00:00Z`). The tool rejects calls missing `billingMethod` or either date before sending a request. Optional fields include `billingAmount` (usually required for `FixedFee` and `NotToExceed`), `billingRateType` (`StaffMember` or `WorkRole`), `budgetHours`, `typeId`, `contactId`, `description` and `managerId`.
 - `cw_search_project_tickets` — Search tickets under a project
 - `cw_get_project_ticket` — Get a specific project ticket by ID
 - `cw_get_project_ticket_notes` — Get all notes on a project ticket (including child ticket notes)
