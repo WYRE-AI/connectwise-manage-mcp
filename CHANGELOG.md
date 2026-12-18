@@ -2,6 +2,8 @@
 
 ### Added
 
+- **`cw_merge_tickets`.** Adds the merge follow-up for `cw_bundle_tickets`: absorb one or more child tickets into a parent with `POST /service/tickets/{parentId}/merge`, sending `mergeTicketIds` and the required `status`. The tool is a destructive write.
+
 - **`cw_search_tickets` can return the total number of matching tickets (EBC Group).** A new optional `includeTotalCount` (default false) also calls ConnectWise's `GET /service/tickets/count` with the same `conditions` and `customFieldConditions` and returns `{ "totalCount": N, "tickets": [...] }` instead of the bare array, so a client can answer "how many tickets last month" without paging through every ticket. If the count call fails the page is still returned with `totalCount: null` and `totalCountError` saying why: `HTTP 401 (reference …)`, `HTTP 403 (reference …)` or `HTTP 500 (reference …)` with the ConnectWise status, `timeout` when the count takes longer than 5 seconds, `unexpected response`, or `request failed`. The count has its own 5-second budget, which covers the gateway hostname check as well as the request, and runs beside the page fetch, so a stalled count never holds the page more than 5 seconds. The page keeps its 55-second timeout. The count's error body is never passed on, only the status and the log reference. With the flag off the result is unchanged. No new tools, auth or hosts.
 
 ### Changed
