@@ -233,6 +233,40 @@ describe("cw_find_ticket_owner_context", () => {
     expect(out.relatedTickets.map((t: { id: number }) => t.id)).toEqual([800202]);
   });
 
+  it("filters whole-token exact matches before applying the result cap and does not relabel an excluded exact ticket as related", async () => {
+    const exactTickets = Array.from({ length: 11 }, (_, index) => ({
+      id: 700000 + index,
+      summary: `Case CASE-TEST-0001 item ${index}`,
+      status: { name: "New" },
+      owner: null,
+      dateEntered: "2026-11-20T10:00:00Z",
+    }));
+    const excludedExact = {
+      id: 700010,
+      summary: "ExampleVendor related case CASE-TEST-0001",
+      status: { name: "New" },
+      owner: null,
+      dateEntered: "2026-11-20T10:00:00Z",
+    };
+    const fetchMock = routedFetch((url) => {
+      if (url.pathname === `${API}/service/tickets`) {
+        const c = url.searchParams.get("conditions") ?? "";
+        if (c.includes("CASE-TEST-0001")) return json(exactTickets);
+        if (c.includes("ExampleVendor")) return json([excludedExact]);
+      }
+      return json([], 404);
+    });
+
+    const out = JSON.parse((await call({ reference: "CASE-TEST-0001", terms: ["ExampleVendor"], auditTickets: 0 })).content[0].text);
+
+    expect(out.exact.tickets.map((t: { id: number }) => t.id)).toEqual(exactTickets.slice(0, 10).map((t) => t.id));
+    expect(out.exact.truncated).toBe(true);
+    expect(out.relatedTickets).toEqual([]);
+    expect(out.scope.truncated).toBe(true);
+    expect(out.scope.complete).toBe(false);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
   it("excludes exact tickets before capping related results", async () => {
     routedFetch((url) => {
       if (url.pathname === `${API}/service/tickets`) {
@@ -255,6 +289,26 @@ describe("cw_find_ticket_owner_context", () => {
     const out = JSON.parse((await call({ reference: "CASE-TEST-0001", relatedSearch: "never", auditTickets: 1 })).content[0].text);
     expect(out.scope.failures).toEqual([]);
     expect(out.exact.tickets[0].assignmentHistory.status).toBe("unavailable");
+    expect(out.scope.complete).toBe(false);
+  });
+
+  it("includes audit truncation in the aggregate scope result", async () => {
+    const auditEntries = Array.from({ length: 11 }, (_, index) => ({
+      text: `Owner changed to ptester ${index}`,
+      enteredBy: "admin1",
+      enteredDate: `2026-11-18T09:${String(index).padStart(2, "0")}:00Z`,
+      auditSubType: "Owner",
+    }));
+    routedFetch((url) => {
+      if (url.pathname === `${API}/service/tickets`) return json([unownedExact[0]]);
+      if (url.pathname === `${API}/system/audittrail`) return json(auditEntries);
+      return json({}, 404);
+    });
+    const out = JSON.parse((await call({ reference: "CASE-TEST-0001", terms: [], auditTickets: 1 })).content[0].text);
+
+    expect(out.exact.tickets[0].assignmentHistory.entries).toHaveLength(10);
+    expect(out.exact.tickets[0].assignmentHistory.truncated).toBe(true);
+    expect(out.scope.truncated).toBe(true);
     expect(out.scope.complete).toBe(false);
   });
 

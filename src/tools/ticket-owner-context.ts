@@ -227,13 +227,18 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
       pageSize: L.maxExact + 1,
     });
     const list = Array.isArray(rows) ? rows : [];
-    if (list.length > L.maxExact) exactTruncated = true;
-    for (const t of list.slice(0, L.maxExact)) {
-      if (mentionsReference(t.summary, reference) || mentionsReference(t.externalXRef, reference)) {
-        addExact(t, how);
-      } else {
-        substringOnly += 1;
-      }
+    const matchingTickets = list.filter((t) =>
+      mentionsReference(t.summary, reference) || mentionsReference(t.externalXRef, reference)
+    );
+    if (matchingTickets.length > L.maxExact) {
+      exactTruncated = true;
+    }
+    for (const t of matchingTickets.slice(0, L.maxExact)) {
+      addExact(t, how);
+    }
+    for (const t of list) {
+      if (mentionsReference(t.summary, reference) || mentionsReference(t.externalXRef, reference)) continue;
+      substringOnly += 1;
     }
   };
   try {
@@ -291,6 +296,7 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
         if (list.length >= relatedPageSize) relatedTruncated = true;
         for (const t of list) {
           if (typeof t.id !== "number" || exact.has(t.id)) continue;
+          if (mentionsReference(t.summary, reference) || mentionsReference(t.externalXRef, reference)) continue;
           const existing = related.get(t.id);
           if (existing) {
             if (!existing.matchedTerms.includes(term)) existing.matchedTerms.push(term);
@@ -348,6 +354,7 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
     const a = audit.get(t.id);
     return { ...t, assignmentHistory: a ?? { status: "not_checked" as const, entries: [] } };
   };
+  const auditTruncated = [...audit.values()].some((entry) => entry.truncated);
 
   return {
     reference,
@@ -368,8 +375,8 @@ export async function findTicketOwnerContext(client: CwManageClient, args: Owner
         ? { ran: true, terms, since, days, boardId: args.boardId ?? null, companyId: args.companyId ?? null, maxRelated }
         : { ran: false, reason: relatedMode === "never" ? "relatedSearch=never" : terms.length === 0 ? "no terms given" : "exact ticket has a recorded owner" },
       auditChecked: auditTargets,
-      truncated: exactTruncated || relatedTruncated,
-      complete: failures.length === 0 && !exactTruncated && !relatedTruncated && !externalXRefSkipped
+      truncated: exactTruncated || relatedTruncated || auditTruncated,
+      complete: failures.length === 0 && !exactTruncated && !relatedTruncated && !auditTruncated && !externalXRefSkipped
         && [...audit.values()].every((a) => a.status === "ok" && !a.truncated),
       failures,
       notes,
