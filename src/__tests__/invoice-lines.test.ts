@@ -79,6 +79,12 @@ describe("invoiceScopedConditions", () => {
     );
   });
 
+  it("rejects scope escapes using parentheses inside single-quoted literals", () => {
+    expect(() => invoiceScopedConditions(42, "description = 'x(') or invoice/id != 42")).toThrow(
+      /did not open/,
+    );
+  });
+
   it("rejects extra conditions that could escape the invoice scope", () => {
     expect(() => invoiceScopedConditions(42, "invoice/id != 42) or (invoice/id != 42")).toThrow(
       /did not open/,

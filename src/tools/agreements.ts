@@ -64,17 +64,24 @@ export function invoiceScopedConditions(invoiceId: number, conditions?: string):
 
 function assertGroupedConditions(conditions: string): void {
   let depth = 0;
-  let inQuote = false;
+  let quote: string | undefined;
   for (const ch of conditions) {
-    if (ch === '"') inQuote = !inQuote;
-    else if (inQuote) continue;
-    else if (ch === "(") depth++;
+    if (quote === undefined && (ch === '"' || ch === "'")) {
+      quote = ch;
+    } else if (quote !== undefined) {
+      if (ch === quote) quote = undefined;
+      continue;
+    } else if (ch === "(") depth++;
     else if (ch === ")" && --depth < 0) {
       throw new Error("conditions closes a parenthesis it did not open");
     }
   }
-  if (inQuote) throw new Error("conditions has an unterminated string literal");
-  if (depth !== 0) throw new Error("conditions has unbalanced parentheses");
+  if (quote !== undefined) {
+    throw new Error("conditions has an unterminated string literal");
+  }
+  if (depth !== 0) {
+    throw new Error("conditions has unbalanced parentheses");
+  }
 }
 
 function invoiceLineListArgs() {
