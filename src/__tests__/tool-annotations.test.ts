@@ -26,6 +26,9 @@ const READ_TOOLS = new Set([
   "cw_get_contact",
   "cw_get_inventory_on_hand",
   "cw_get_invoice",
+  "cw_get_invoice_expenses",
+  "cw_get_invoice_products",
+  "cw_get_invoice_time_entries",
   "cw_get_member",
   "cw_get_opportunity",
   "cw_get_procurement_product",
@@ -145,7 +148,7 @@ async function listTools(): Promise<ListedTool[]> {
 describe("MCP tool annotations", () => {
   it("advertises an explicit readOnlyHint on every registered tool", async () => {
     const tools = await listTools();
-    expect(tools.length).toBe(89);
+    expect(tools.length).toBe(92);
 
     const missing = tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== "boolean");
     expect(missing.map((tool) => tool.name)).toEqual([]);
@@ -191,6 +194,6 @@ describe("MCP tool annotations", () => {
       write: write.length,
       destructive: destructive.length,
       additive: write.length - destructive.length,
-    }).toEqual({ read: 63, write: 26, destructive: 14, additive: 12 });
+    }).toEqual({ read: 66, write: 26, destructive: 14, additive: 12 });
   });
 });
