@@ -1,21 +1,52 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CwManageClient, hasApiStatus } from "../api-client.js";
+import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { buildTicketNoteBody, mapCreatedNoteResponse } from "./note-payload.js";
+import { READ_ONLY, ADDITIVE_WRITE } from "./annotations.js";
+
+// The implicit open-only filter (closedFlag = false) applies only when the
+// caller passes no conditions at all. Any conditions are used exactly as given,
+// so id, company or name lookups also find closed projects, and state filters
+// such as status/name = "Closed" or closedFlag = true are never contradicted.
+// An explicit activeOnly always wins.
+export function appliesOpenOnlyDefault(conditions: string | undefined, activeOnly: boolean | undefined): boolean {
+  if (activeOnly !== undefined) return activeOnly;
+  return !conditions || conditions.trim() === "";
+}
 
 export function registerProjectTools(server: McpServer, client: CwManageClient) {
   server.tool(
     "cw_search_projects",
-    "Search projects in ConnectWise Manage.",
+    "Search projects in ConnectWise Manage. With no 'conditions', returns open projects only (closedFlag = false). With any 'conditions', returns open AND closed projects that match them (no open-only filter is added), unless the conditions themselves filter on status or closedFlag; add closedFlag = false to your conditions if you want open projects only. Set activeOnly to force either behavior (true = open only, false = include closed). Use 'fields' to return only the columns you need (e.g. \"id,name,status/name,company/name\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
-      conditions: z.string().optional().describe("ConnectWise conditions query string"),
+      conditions: z.string().optional().describe("ConnectWise conditions query string, used as given. When set, closed projects are included unless these conditions filter on status or closedFlag; when omitted, only open projects are returned"),
+      customFieldConditions: customFieldConditionsSchema,
+      activeOnly: z
+        .boolean()
+        .optional()
+        .describe(
+          "Only open projects, closedFlag = false. Default: true when no 'conditions' are passed, false when any 'conditions' are passed. Set true to force open-only (ANDed with conditions); set false to include closed projects",
+        ),
+      fields: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe("Comma-separated field list to return (e.g. \"id,name,status/name,company/name\")"),
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by"),
     },
-    async ({ conditions, page, pageSize, orderBy }) => {
+    READ_ONLY,
+    async ({ conditions, activeOnly, fields, customFieldConditions, page, pageSize, orderBy }) => {
+      const parts: string[] = [];
+      const openOnly = appliesOpenOnlyDefault(conditions, activeOnly);
+      if (openOnly) parts.push("closedFlag = false");
+      if (conditions && conditions.trim()) parts.push(`(${conditions})`);
       const result = await client.get("/project/projects", {
-        conditions,
+        conditions: parts.join(" and ") || undefined,
+        fields,
+        customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
@@ -30,6 +61,7 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
     {
       id: z.number().describe("Project ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/project/projects/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -38,21 +70,24 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
 
   server.tool(
     "cw_search_project_tickets",
-    "Search tickets under a project. Use projectId to filter by project, or conditions for CW query syntax.",
+    "Search tickets under a project. Use projectId to filter by project, or conditions for CW query syntax. Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       projectId: z.number().optional().describe("Filter by project ID"),
       conditions: z.string().optional().describe("ConnectWise conditions query string"),
+      customFieldConditions: customFieldConditionsSchema,
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by (e.g. 'id desc')"),
     },
-    async ({ projectId, conditions, page, pageSize, orderBy }) => {
+    READ_ONLY,
+    async ({ projectId, conditions, customFieldConditions, page, pageSize, orderBy }) => {
       const conditionParts: string[] = [];
       if (projectId !== undefined) conditionParts.push(`project/id=${projectId}`);
       if (conditions) conditionParts.push(conditions);
 
       const result = await client.get("/project/tickets", {
         conditions: conditionParts.join(" and ") || undefined,
+        customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
@@ -67,6 +102,7 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
     {
       id: z.number().describe("Project ticket ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/project/tickets/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -81,6 +117,7 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
     },
+    READ_ONLY,
     async ({ id, page, pageSize }) => {
       try {
         const result = await client.get(`/project/tickets/${id}/allNotes`, {
@@ -118,6 +155,7 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
         .optional()
         .describe("Author member id, sent as member { id } only when set. Omit and Manage attributes the note to the API member."),
     },
+    ADDITIVE_WRITE,
     async ({ id, text, detailDescriptionFlag, internalAnalysisFlag, resolutionFlag, memberId }) => {
       const body = buildTicketNoteBody({
         text,
@@ -144,24 +182,54 @@ export function registerProjectTools(server: McpServer, client: CwManageClient) 
 
   server.tool(
     "cw_create_project",
-    "Create a new project.",
+    "Create a new project. ConnectWise requires name, board, company, billingMethod, estimatedStart and estimatedEnd. " +
+      "FixedFee and NotToExceed projects normally also need billingAmount.",
     {
       name: z.string().describe("Project name"),
       boardId: z.number().describe("Project board ID"),
       companyId: z.number().describe("Company ID"),
-      estimatedStart: z.string().optional().describe("Estimated start date (ISO 8601)"),
-      estimatedEnd: z.string().optional().describe("Estimated end date (ISO 8601)"),
+      billingMethod: z
+        .enum(["ActualRates", "FixedFee", "NotToExceed", "OverrideRate"])
+        .describe("How the project is billed (required by ConnectWise)"),
+      estimatedStart: z.string().describe("Estimated start date (ISO 8601, required by ConnectWise)"),
+      estimatedEnd: z.string().describe("Estimated end date (ISO 8601, required by ConnectWise)"),
+      billingAmount: z.number().optional().describe("Fixed fee or not-to-exceed amount"),
+      billingRateType: z.enum(["StaffMember", "WorkRole"]).optional().describe("Rate source for ActualRates billing"),
+      budgetHours: z.number().optional().describe("Budgeted hours"),
+      typeId: z.number().optional().describe("Project type ID"),
+      contactId: z.number().optional().describe("Primary contact ID"),
       description: z.string().optional().describe("Project description"),
       managerId: z.number().optional().describe("Project manager member ID"),
     },
-    async ({ name, boardId, companyId, estimatedStart, estimatedEnd, description, managerId }) => {
+    ADDITIVE_WRITE,
+    async ({
+      name,
+      boardId,
+      companyId,
+      billingMethod,
+      estimatedStart,
+      estimatedEnd,
+      billingAmount,
+      billingRateType,
+      budgetHours,
+      typeId,
+      contactId,
+      description,
+      managerId,
+    }) => {
       const body: Record<string, unknown> = {
         name,
         board: { id: boardId },
         company: { id: companyId },
+        billingMethod,
+        estimatedStart,
+        estimatedEnd,
       };
-      if (estimatedStart) body.estimatedStart = estimatedStart;
-      if (estimatedEnd) body.estimatedEnd = estimatedEnd;
+      if (billingAmount !== undefined) body.billingAmount = billingAmount;
+      if (billingRateType) body.billingRateType = billingRateType;
+      if (budgetHours !== undefined) body.budgetHours = budgetHours;
+      if (typeId) body.type = { id: typeId };
+      if (contactId) body.contact = { id: contactId };
       if (description) body.description = description;
       if (managerId) body.manager = { id: managerId };
 

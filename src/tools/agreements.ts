@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CwManageClient } from "../api-client.js";
+import { customFieldConditionsSchema } from "./custom-field-conditions.js";
 import { registerInvoiceUpdateTool } from "./invoices.js";
+import { READ_ONLY, ADDITIVE_WRITE, DESTRUCTIVE_WRITE } from "./annotations.js";
 
 // RFC 6902 requires a "value" member on add/replace but forbids relying on it
 // for remove. A flat z.object with an optional value let a caller omit it on
@@ -139,16 +141,19 @@ export function applyPatchLocally(
 export function registerAgreementTools(server: McpServer, client: CwManageClient) {
   server.tool(
     "cw_search_agreements",
-    "Search finance agreements (recurring revenue contracts) in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"cancelledFlag = false\", \"company/name = 'Acme'\").",
+    "Search finance agreements (recurring revenue contracts) in ConnectWise Manage. Use 'conditions' for CW query syntax (e.g. \"cancelledFlag = false\", \"company/name = 'Acme'\"). Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       conditions: z.string().optional().describe("ConnectWise conditions query string"),
+      customFieldConditions: customFieldConditionsSchema,
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by"),
     },
-    async ({ conditions, page, pageSize, orderBy }) => {
+    READ_ONLY,
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy }) => {
       const result = await client.get("/finance/agreements", {
         conditions,
+        customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
@@ -163,6 +168,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     {
       id: z.number().describe("Agreement ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/finance/agreements/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -177,6 +183,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
     },
+    READ_ONLY,
     async ({ agreementId, page, pageSize }) => {
       const result = await client.get(`/finance/agreements/${agreementId}/additions`, {
         page: page ?? 1,
@@ -205,6 +212,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by (e.g. 'remainingAmount asc')"),
     },
+    READ_ONLY,
     async ({ conditions, page, pageSize, orderBy }) => {
       const result = await client.get("/finance/agreementrecap/", {
         conditions,
@@ -222,6 +230,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     {
       id: z.number().describe("Agreement ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/finance/agreementrecap/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -240,6 +249,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
         .optional()
         .describe("If true, fetch the current addition, apply the patch locally, and return the would-be result without calling Manage (no write is made)."),
     },
+    DESTRUCTIVE_WRITE,
     async ({ agreementId, additionId, operations, dryRun }) => {
       const path = `/finance/agreements/${agreementId}/additions/${additionId}`;
       if (dryRun) {
@@ -276,6 +286,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
       taxableFlag: z.boolean().optional().describe("Whether this addition is taxable"),
       uom: z.string().optional().describe("Unit of measure"),
     },
+    ADDITIVE_WRITE,
     async ({
       agreementId,
       productId,
@@ -311,16 +322,19 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
 
   server.tool(
     "cw_search_invoices",
-    "Search invoices in ConnectWise Manage. Returns headers and totals only (productTotal, serviceTotal, expenseTotal, agreementAmount), not line items. For a spend review, take each id from here and call cw_get_invoice_products, cw_get_invoice_time_entries, and cw_get_invoice_expenses. Requires Finance → Invoicing → Inquire.",
+    "Search invoices in ConnectWise Manage. Returns headers and totals only (productTotal, serviceTotal, expenseTotal, agreementAmount), not line items. For a spend review, take each id from here and call cw_get_invoice_products, cw_get_invoice_time_entries, and cw_get_invoice_expenses. Requires Finance → Invoicing → Inquire. Filter on custom fields with 'customFieldConditions' (e.g. caption=\"Contract Type\" AND value=\"Managed\").",
     {
       conditions: z.string().optional().describe("ConnectWise conditions query string (e.g. \"company/name = 'Acme'\")"),
+      customFieldConditions: customFieldConditionsSchema,
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by (e.g. 'id desc')"),
     },
-    async ({ conditions, page, pageSize, orderBy }) => {
+    READ_ONLY,
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy }) => {
       const result = await client.get("/finance/invoices", {
         conditions,
+        customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
@@ -335,6 +349,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     {
       id: z.number().describe("Invoice ID"),
     },
+    READ_ONLY,
     async ({ id }) => {
       const result = await client.get(`/finance/invoices/${id}`);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -349,6 +364,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     "cw_get_invoice_products",
     "List procurement product lines charged to an invoice (GET /procurement/products with conditions invoice/id = {invoiceId}). There is no /finance/invoices/{id}/products child. Each ProductItem includes catalogItem, description, quantity, price, cost, billableOption, productClass (Agreement, Bundle, Inventory, NonInventory, or Service), agreement, and agreementAmount. Agreement-related product charges are the lines whose productClass is Agreement or whose agreement / agreementAmount is set — this tool does not roll them up. Page through results (default 25, max 1000); orderBy sequenceNumber matches invoice sequence. Requires Inquire on procurement products, separate from Finance → Invoicing.",
     invoiceLineListArgs(),
+    READ_ONLY,
     async ({ invoiceId, conditions, page, pageSize, orderBy }) => {
       const result = await client.get(
         "/procurement/products",
@@ -362,6 +378,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     "cw_get_invoice_time_entries",
     "List time entries billed on an invoice (GET /time/entries with conditions invoice/id = {invoiceId}). There is no invoice time-entry child. Each entry includes actualHours, hoursBilled, invoiceHours, hourlyRate, billableOption, status (including Billed and BilledAgreement), agreement, agreementAmount, and agreementHours. Agreement-covered time stays on these records; this tool does not merge it into the invoice header. Page through results (default 25, max 1000). Requires Inquire on time entries, separate from Finance → Invoicing.",
     invoiceLineListArgs(),
+    READ_ONLY,
     async ({ invoiceId, conditions, page, pageSize, orderBy }) => {
       const result = await client.get(
         "/time/entries",
@@ -375,6 +392,7 @@ export function registerAgreementTools(server: McpServer, client: CwManageClient
     "cw_get_invoice_expenses",
     "List expense entries billed on an invoice (GET /expense/entries with conditions invoice/id = {invoiceId}). There is no invoice expense child. Each entry includes type, amount, billAmount, invoiceAmount, billableOption, status, agreement, and agreementAmount. Compare invoiceAmount to the header expenseTotal from cw_get_invoice; this tool does not recompute that total. Page through results (default 25, max 1000). Requires Inquire on expense entries, separate from Finance → Invoicing.",
     invoiceLineListArgs(),
+    READ_ONLY,
     async ({ invoiceId, conditions, page, pageSize, orderBy }) => {
       const result = await client.get(
         "/expense/entries",
