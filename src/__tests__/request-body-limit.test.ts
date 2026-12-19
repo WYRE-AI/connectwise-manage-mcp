@@ -202,6 +202,12 @@ describe("/mcp request body cap", () => {
     const port = await start("env", true);
     const headers = { "x-gateway-s2s": mintS2sHeader(S2S_SECRET) };
     expect(await headersOnly(port, headers, "POST")).toBe(401);
+
+    const unauthenticatedBearer = await post(port, {
+      ...headers,
+      authorization: "Bearer ",
+    }, oversized);
+    expect(unauthenticatedBearer.status).toBe(401);
   });
 
   it("accepts a valid body of exactly the cap", async () => {
