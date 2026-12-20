@@ -150,4 +150,13 @@ describe("buildConfigurationPatch", () => {
       warrantyExpirationDate,
     })).toThrow(/either as a convenience field or in operations/);
   });
+
+  it("rejects duplicate normalized paths within operations", () => {
+    const operations = [
+      { op: "replace" as const, path: "needsRenewalFlag", value: true },
+      { op: "replace" as const, path: "/needsRenewalFlag", value: false },
+    ];
+
+    expect(() => buildConfigurationPatch({ operations })).toThrow(/Duplicate configuration patch path/);
+  });
 });
