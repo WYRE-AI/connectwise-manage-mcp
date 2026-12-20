@@ -19,6 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getConfig, CwManageClient, type CwManageConfig } from "./api-client.js";
 import { registerCardResources } from "./resources.js";
 import { registerTicketTools } from "./tools/tickets.js";
+import { registerTicketTaskTools } from "./tools/ticket-tasks.js";
 import { registerCompanyTools } from "./tools/companies.js";
 import { registerContactTools } from "./tools/contacts.js";
 import { registerProjectTools } from "./tools/projects.js";
@@ -164,6 +165,7 @@ export function createMcpServer(configOverride?: CwManageConfig): McpServer {
   const client = new CwManageClient(config);
 
   registerTicketTools(server, client);
+  registerTicketTaskTools(server, client);
   registerCompanyTools(server, client);
   registerContactTools(server, client);
   registerProjectTools(server, client);

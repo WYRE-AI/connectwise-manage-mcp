@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Ticket tasks.** `cw_get_ticket_tasks` (read), `cw_add_ticket_task` (additive write) and `cw_update_ticket_task` (destructive write, JSON Patch) list, add, complete, reopen and edit the tasks on a service ticket (`/service/tickets/{id}/tasks`) or a project ticket (`/project/tickets/{id}/tasks`, with `ticketType: "project"`). No new auth or hosts.
+
 ### Security
 
 - Upgrade busybox in the container image to 1.38.0-r13 or later (`apk upgrade --no-cache busybox busybox-binsh` in the runtime stage). This clears CVE-2026-124747 (high), CVE-2026-38753 and CVE-2026-38755 (medium), and CVE-2025-60876 (low), which the `node:26-alpine` base still ships as busybox 1.38.0-r9.
