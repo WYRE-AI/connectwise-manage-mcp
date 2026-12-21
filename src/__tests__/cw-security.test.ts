@@ -22,6 +22,16 @@ describe("securityRequirementFor", () => {
     expect(req?.permission).toMatch(permission);
   });
 
+  it("points a merge refusal at Service Desk > Merge Tickets, not Service Tickets", () => {
+    expect(securityRequirementFor("/service/tickets/10/merge")).toEqual({
+      module: "Service Desk",
+      permission: "Merge Tickets",
+    });
+    expect(securityHint("/service/tickets/10/merge")).toContain("Service Desk > Merge Tickets");
+    expect(securityRequirementFor("/service/tickets/10")?.permission).toBe("Service Tickets");
+    expect(securityRequirementFor("/service/tickets/10/allNotes")?.permission).toBe("Service Tickets");
+  });
+
   it("ignores a query string", () => {
     expect(securityRequirementFor("/procurement/products?conditions=x")?.permission).toMatch(/^Products/);
   });

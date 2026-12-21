@@ -304,6 +304,74 @@ export function registerTicketTools(server: McpServer, client: CwManageClient) {
   );
 
   server.tool(
+    "cw_merge_tickets",
+    "WRITE. Merge service tickets into a parent ticket by absorbing their contents into it in one call to Manage's merge endpoint (POST /service/tickets/{parentId}/merge). The merged tickets are set to the supplied status, which must be a closed status valid on the merged tickets' board; Manage rejects an open status. The merge is destructive and cannot be undone.",
+    {
+      parentTicketId: z.number().int().positive().describe("Ticket that receives the merged ticket contents"),
+      mergeTicketIds: z
+        .array(z.number().int().positive())
+        .min(1)
+        .describe("Tickets whose contents are merged into the parent. Must not include the parent; duplicates are ignored."),
+      statusId: z.number().int().positive().describe("Closed status that merged tickets are set to. Must be a closed status valid on the merged tickets' board."),
+    },
+    DESTRUCTIVE_WRITE,
+    async ({ parentTicketId, mergeTicketIds, statusId }) => {
+      if (mergeTicketIds.includes(parentTicketId)) {
+        return {
+          content: [{ type: "text", text: `Ticket ${parentTicketId} cannot be merged into itself.` }],
+          isError: true,
+        };
+      }
+      const uniqueMergeTicketIds = [...new Set(mergeTicketIds)];
+      try {
+        const response = await client.post<{ success?: boolean } | undefined>(
+          `/service/tickets/${parentTicketId}/merge`,
+          { mergeTicketIds: uniqueMergeTicketIds, status: { id: statusId } },
+        );
+        if (response?.success === false) {
+          throw new Error("Manage reported success=false for merge");
+        }
+      } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err);
+        // A 4xx from Manage, or a 2xx with success=false, is a confirmed refusal.
+        // Anything else (timeout, lost connection, 5xx, unreadable response) leaves
+        // the outcome unknown: Manage may have applied the irreversible merge.
+        const refused =
+          (err instanceof CwApiError && err.status >= 400 && err.status < 500) ||
+          error === "Manage reported success=false for merge";
+        const body = refused
+          ? { parentTicketId, success: false, outcome: "refused", mergeTicketIds: uniqueMergeTicketIds, statusId, error }
+          : {
+              parentTicketId,
+              success: false,
+              outcome: "unknown",
+              mergeTicketIds: uniqueMergeTicketIds,
+              statusId,
+              error,
+              warning:
+                "The merge outcome is unknown: Manage may have applied it. Check the parent ticket and the tickets to merge before retrying, because a merge cannot be undone.",
+            };
+        return {
+          content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
+          isError: true,
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              { parentTicketId, success: true, mergeTicketIds: uniqueMergeTicketIds, status: { id: statusId } },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
     "cw_get_ticket_notes",
     "Get all notes/discussions on a service ticket, including notes from any child tickets.",
     {

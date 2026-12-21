@@ -81,6 +81,7 @@ const RULES: Rule[] = [
   { pattern: /^\/sales\/activities\b/i, requirement: { module: "Companies", permission: "CRM / Sales Activities" } },
   { pattern: /^\/project\/projects\b/i, requirement: { module: "Project", permission: "Project Headers" } },
   { pattern: /^\/project\/tickets\b/i, requirement: { module: "Project", permission: "Project Tickets" } },
+  { pattern: /^\/service\/tickets\/\d+\/merge\b/i, requirement: { module: "Service Desk", permission: "Merge Tickets" } },
   { pattern: /^\/service\/tickets\b/i, requirement: { module: "Service Desk", permission: "Service Tickets" } },
   { pattern: /^\/finance\/agreements\b/i, requirement: { module: "Finance", permission: "Agreements" } },
   { pattern: /^\/company\/configurations\b/i, requirement: { module: "Companies", permission: "Configurations" } },
