@@ -101,6 +101,8 @@ const DESTRUCTIVE_WRITE_TOOLS = new Set([
   "cw_close_adjustment",
   "cw_create_time_entry",
   "cw_delete_time_entry",
+  "cw_update_project_ticket",
+  "cw_update_ticket_note",
   "cw_update_agreement_addition",
   "cw_update_catalog_item",
   "cw_update_company",
@@ -145,7 +147,7 @@ async function listTools(): Promise<ListedTool[]> {
 describe("MCP tool annotations", () => {
   it("advertises an explicit readOnlyHint on every registered tool", async () => {
     const tools = await listTools();
-    expect(tools.length).toBe(89);
+    expect(tools.length).toBe(91);
 
     const missing = tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== "boolean");
     expect(missing.map((tool) => tool.name)).toEqual([]);
@@ -191,6 +193,6 @@ describe("MCP tool annotations", () => {
       write: write.length,
       destructive: destructive.length,
       additive: write.length - destructive.length,
-    }).toEqual({ read: 63, write: 26, destructive: 14, additive: 12 });
+    }).toEqual({ read: 63, write: 28, destructive: 16, additive: 12 });
   });
 });

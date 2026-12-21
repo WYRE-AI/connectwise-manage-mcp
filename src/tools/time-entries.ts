@@ -19,6 +19,11 @@ export interface CreateTimeEntryInput {
   emailResourceFlag?: boolean;
   emailCcFlag?: boolean;
   emailCc?: string;
+  addToDetailDescriptionFlag?: boolean;
+  addToInternalAnalysisFlag?: boolean;
+  addToResolutionFlag?: boolean;
+  hoursDeduct?: number;
+  billableOption?: "Billable" | "DoNotBill" | "NoCharge" | "NoDefault";
 }
 
 /**
@@ -45,6 +50,11 @@ export function buildCreateTimeEntryBody(input: CreateTimeEntryInput): Record<st
   if (input.workTypeId) body.workType = { id: input.workTypeId };
   if (input.workRoleId) body.workRole = { id: input.workRoleId };
   if (input.emailCc !== undefined) body.emailCc = input.emailCc;
+  if (input.addToDetailDescriptionFlag !== undefined) body.addToDetailDescriptionFlag = input.addToDetailDescriptionFlag;
+  if (input.addToInternalAnalysisFlag !== undefined) body.addToInternalAnalysisFlag = input.addToInternalAnalysisFlag;
+  if (input.addToResolutionFlag !== undefined) body.addToResolutionFlag = input.addToResolutionFlag;
+  if (input.hoursDeduct !== undefined) body.hoursDeduct = input.hoursDeduct;
+  if (input.billableOption !== undefined) body.billableOption = input.billableOption;
   return body;
 }
 
@@ -492,17 +502,25 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
       page: z.number().optional().describe("Page number (default: 1)"),
       pageSize: z.number().optional().describe("Results per page (default: 25, max: 1000)"),
       orderBy: z.string().optional().describe("Field to order by"),
+      fields: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          'Comma-separated field list to return (e.g. "id,chargeToId,timeStart,timeEnd,actualHours,hoursDeduct,workType/name,billableOption,notes")',
+        ),
     },
     READ_ONLY,
-    async ({ conditions, customFieldConditions, page, pageSize, orderBy }) => {
+    async ({ conditions, customFieldConditions, page, pageSize, orderBy, fields }) => {
       const result = await client.get("/time/entries", {
         conditions,
         customFieldConditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
+        fields,
       });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );
 
@@ -549,6 +567,26 @@ export function registerTimeEntryTools(server: McpServer, client: CwManageClient
         .string()
         .optional()
         .describe("CC email addresses. Sent only when provided."),
+      addToDetailDescriptionFlag: z
+        .boolean()
+        .optional()
+        .describe("Post the notes to the ticket's Discussion. Sent only when provided; ConnectWise defaults otherwise."),
+      addToInternalAnalysisFlag: z
+        .boolean()
+        .optional()
+        .describe("Post the notes as Internal. Sent only when provided."),
+      addToResolutionFlag: z
+        .boolean()
+        .optional()
+        .describe("Post the notes to Resolution. Sent only when provided; ConnectWise defaults to true."),
+      hoursDeduct: z
+        .number()
+        .optional()
+        .describe("Hours to deduct from the entry (negative adds). Sent only when provided."),
+      billableOption: z
+        .enum(["Billable", "DoNotBill", "NoCharge", "NoDefault"])
+        .optional()
+        .describe("Billable option. Sent only when provided; otherwise the work type decides."),
       suppressTicketAutoEmail: z
         .boolean()
         .optional()

@@ -75,16 +75,24 @@ export function registerScheduleTools(server: McpServer, client: CwManageClient)
         .string()
         .optional()
         .describe("Field to order by (e.g. 'dateStart asc')"),
+      fields: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          'Comma-separated field list to return (e.g. "id,objectId,name,member/id,dateStart,dateEnd,type/id,status/name,doneFlag,ownerFlag,hours")',
+        ),
     },
     READ_ONLY,
-    async ({ conditions, page, pageSize, orderBy }) => {
+    async ({ conditions, page, pageSize, orderBy, fields }) => {
       const result = await client.get("/schedule/entries", {
         conditions,
         page: page ?? 1,
         pageSize: pageSize ?? 25,
         orderBy,
+        fields,
       });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );
 
