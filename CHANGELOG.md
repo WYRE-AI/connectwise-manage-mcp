@@ -2,7 +2,7 @@
 
 ### Added
 
-- **Ticket tasks.** `cw_get_ticket_tasks` (read), `cw_add_ticket_task` (additive write) and `cw_update_ticket_task` (destructive write, JSON Patch) list, add, complete, reopen and edit the tasks on a service ticket (`/service/tickets/{id}/tasks`) or a project ticket (`/project/tickets/{id}/tasks`, with `ticketType: "project"`). No new auth or hosts.
+- **Ticket tasks.** `cw_get_ticket_tasks` (read), `cw_add_ticket_task` (additive write) and `cw_update_ticket_task` (destructive write, JSON Patch) list, add, complete, reopen and edit the tasks on a service ticket (`/service/tickets/{id}/tasks`) or a project ticket (`/project/tickets/{id}/tasks`, with `ticketType: "project"`). A task added without a `priority` goes after the existing ones: Manage would otherwise store 0 and then reject every later update of that task. No new auth or hosts.
 
 ### Security
 

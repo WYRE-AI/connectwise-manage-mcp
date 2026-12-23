@@ -74,15 +74,47 @@ describe("ticket task tools", () => {
     expect(url.searchParams.get("conditions")).toBe("closedFlag = false");
   });
 
-  it("adds a task with only the fields given", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 9, notes: "Replace toner" }, 201));
+  it("places a task after the existing ones when priority is omitted", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([{ id: 8, priority: 1002 }]))
+      .mockResolvedValueOnce(jsonResponse({ id: 9, notes: "Replace toner" }, 201));
     vi.stubGlobal("fetch", fetchMock);
     const result = await call("cw_add_ticket_task", { ticketId: 42, notes: "Replace toner" });
     expect(result.isError).toBeFalsy();
-    const [url, init] = fetchMock.mock.calls[0];
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const lookup = new URL(fetchMock.mock.calls[0][0]);
+    expect(fetchMock.mock.calls[0][1].method).toBe("GET");
+    expect(lookup.pathname).toBe(`${API}/service/tickets/42/tasks`);
+    expect(lookup.searchParams.get("orderBy")).toBe("priority desc");
+    expect(lookup.searchParams.get("pageSize")).toBe("1");
+    const [url, init] = fetchMock.mock.calls[1];
     expect(new URL(url).pathname).toBe(`${API}/service/tickets/42/tasks`);
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ notes: "Replace toner" });
+    expect(JSON.parse(init.body)).toEqual({ notes: "Replace toner", priority: 1003 });
+  });
+
+  it.each([
+    ["the ticket has no tasks", [], 1],
+    ["the only task was stored with priority 0", [{ id: 8, priority: 0 }], 1],
+    ["the last task has the highest priority allowed", [{ id: 8, priority: 2147483647 }], 2147483647],
+  ])("sends a valid priority when %s", async (_case, existing, expected) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(existing))
+      .mockResolvedValueOnce(jsonResponse({ id: 9 }, 201));
+    vi.stubGlobal("fetch", fetchMock);
+    await call("cw_add_ticket_task", { ticketId: 7, ticketType: "project", notes: "x" });
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe(`${API}/project/tickets/7/tasks`);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).priority).toBe(expected);
+  });
+
+  it("refuses priority 0 on add and update without calling Manage", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const added = await call("cw_add_ticket_task", { ticketId: 42, notes: "x", priority: 0 });
+    const updated = await call("cw_update_ticket_task", { ticketId: 42, taskId: 9, priority: 0 });
+    expect(added.isError).toBe(true);
+    expect(updated.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("sends priority, closedFlag, resolution and schedule when provided", async () => {
@@ -97,6 +129,7 @@ describe("ticket task tools", () => {
       resolution: "Done onsite",
       scheduleId: 77,
     });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(new URL(url).pathname).toBe(`${API}/project/tickets/5/tasks`);
     expect(JSON.parse(init.body)).toEqual({
