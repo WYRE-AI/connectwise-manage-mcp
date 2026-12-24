@@ -54,6 +54,16 @@ export interface ToolAuditEntry {
   ms: number;
   /** Error class name when the handler threw. Never the message. */
   error?: string;
+  /** Signed-in caller (UPN), when the transport authenticated one. */
+  user?: string;
+  /** Access tier the request was served with, in tier mode. */
+  tier?: string;
+}
+
+/** Who a request is for. Copied onto every audit entry of that request. */
+export interface ToolAuditContext {
+  user?: string;
+  tier?: string;
 }
 
 export type ToolAuditHook = (entry: ToolAuditEntry) => void;
@@ -67,6 +77,8 @@ export interface ToolPolicy {
   writeMode: WriteMode;
   /** Receives one entry per tool call. `null` turns auditing off. */
   audit?: ToolAuditHook | null;
+  /** Caller and tier to stamp on every audit entry. */
+  auditContext?: ToolAuditContext;
 }
 
 type AnyFn = (...args: unknown[]) => unknown;
@@ -92,7 +104,12 @@ export class PolicyMcpServer extends McpServer {
   ) {
     super(serverInfo, options);
     this.writeMode = policy.writeMode;
-    this.audit = policy.audit === undefined ? logToolAudit : policy.audit;
+    const sink = policy.audit === undefined ? logToolAudit : policy.audit;
+    const context: ToolAuditContext = {};
+    if (policy.auditContext?.user) context.user = policy.auditContext.user;
+    if (policy.auditContext?.tier) context.tier = policy.auditContext.tier;
+    this.audit =
+      sink && (context.user || context.tier) ? (entry) => sink({ ...entry, ...context }) : sink;
   }
 
   override tool(...args: unknown[]): RegisteredTool {

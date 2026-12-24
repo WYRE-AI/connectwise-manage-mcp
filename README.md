@@ -39,10 +39,10 @@ On the host, after a ConnectWise API member exists ([how to set one up](docs/API
 
 ```bash
 sudo mkdir -p /opt/mcp/connectwise && cd /opt/mcp/connectwise
-sudo curl -fsSLo compose.yml https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.4.0/docker-compose.yml
-sudo curl -fsSLo .env https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.4.0/.env.example && sudo chmod 600 .env
+sudo curl -fsSLo compose.yml https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.5.0/docker-compose.yml
+sudo curl -fsSLo .env https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.5.0/.env.example && sudo chmod 600 .env
 # edit .env: CW_MANAGE_* from the API member, MCP_BEARER_TOKEN from `openssl rand -hex 32`
-sudo docker compose pull && sudo docker compose up -d   # ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0
+sudo docker compose pull && sudo docker compose up -d   # ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0
 curl -s http://127.0.0.1:3101/health          # {"status":"ok"}
 ```
 
@@ -151,6 +151,25 @@ and `X-CW-Client-Id` (`X-CW-Url` optional and validated against private address 
 
 **Entra ID OAuth** (`MCP_OAUTH_ENABLED=true`) serves the discovery routes and validates Entra JWTs on
 `/mcp`.
+
+**Access tiers** (`CW_TIERS`, with OAuth on) put several ConnectWise API members behind the one
+endpoint. Each tier pairs an Entra app role with one API member's key pair and a write mode, and
+the signed-in user's roles choose the tier per request:
+
+```env
+CW_TIERS=readonly,staff,admin          # lowest to highest; several roles -> the last one listed
+CW_TIER_STAFF_ROLE=CWM.Staff           # Entra app role value
+CW_TIER_STAFF_PUBLIC_KEY=...           # that tier's API member
+CW_TIER_STAFF_PRIVATE_KEY=...
+CW_TIER_STAFF_WRITE_MODE=write         # optional; read-only when unset
+```
+
+The API member's ConnectWise security role stays the ceiling for everyone in that tier, and write
+tools are not registered for a read-only tier's requests. A user with no tier role gets `403`. With
+tiers on, `CW_MANAGE_PUBLIC_KEY`, `CW_MANAGE_PRIVATE_KEY`, `CW_WRITE_MODE` and `AZURE_REQUIRED_ROLE`
+are unused, the static `MCP_BEARER_TOKEN` is refused unless `MCP_STATIC_TOKEN_TIER` names the tier
+it gets, and each `tool_call` audit line carries `user` and `tier`. See
+[entra-app-registration.md](entra-app-registration.md) step 8a.
 
 ### API base URL (`CW_MANAGE_URL`)
 
@@ -402,7 +421,7 @@ curl -s http://127.0.0.1:3101/health     # {"status":"ok"}
 ```
 
 To build the same image from a checkout instead,
-`docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0 .` first. The
+`docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0 .` first. The
 container refuses to start until `MCP_BEARER_TOKEN` (or another mechanism) is set, so the listener is
 never reachable unauthenticated. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers the rest: the Caddy
 site, client setup, operation, updates and troubleshooting.

@@ -118,6 +118,32 @@ The app role created in Step 6 must be explicitly assigned — it isn't granted 
 
 ---
 
+## 8a. Access tiers: one app role per ConnectWise API member (optional)
+
+To give different groups different ConnectWise permissions on the same endpoint, create one app
+role per tier instead of the single `CWM.Access` role, and assign each to its Entra group:
+
+| App role value (example) | Assign to | ConnectWise side |
+|--------------------------|-----------|------------------|
+| `CWM.ReadOnly` | Everyone who may look things up | API member with a read-only security role |
+| `CWM.Staff` | Technicians | API member with the staff security role |
+| `CWM.Admin` | Admins | API member with the admin security role |
+
+Repeat Step 6 for each role (same settings, different **Value**) and Step 8 for each group. Then
+map each role to its API member's key pair in `.env` with `CW_TIERS` and the `CW_TIER_<NAME>_*`
+variables; `.env.example` has the block to copy.
+
+- The role names are yours: the server only matches the **Value** against `CW_TIER_<NAME>_ROLE`.
+- A user in several groups is served with the tier listed **last** in `CW_TIERS`, so list tiers
+  from lowest to highest.
+- A user with none of the tier roles signs in successfully and is then refused with `403`.
+- In **Enterprise applications** → **Properties**, set **Assignment required?** to **Yes** so
+  users outside every group cannot obtain a token at all.
+- The startup log lists the tiers (names, roles, write modes; never a key), and every tool call is
+  logged with the signed-in user and the tier it ran as.
+
+---
+
 ## 9. Summary of Values for `.env`
 
 After completing the steps above, your `.env` should have:

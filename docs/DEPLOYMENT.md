@@ -39,7 +39,7 @@ Caddy is the only thing that listens on the network. Adding a server never touch
   `env_file`. They never go in a client config, a compose file, a Caddy file or a shell history.
 - **The container speaks plain HTTP on loopback.** Caddy terminates TLS. Never publish a container
   port on `0.0.0.0`.
-- **Pin what you deploy.** Use the exact image tag (`2.4.0`) or its digest from the release notes,
+- **Pin what you deploy.** Use the exact image tag (`2.5.0`) or its digest from the release notes,
   and record which one is running. `latest` is for trying things out.
 - **One replica per server.** Rate limits and the time-entry lock are in process memory.
 
@@ -68,12 +68,12 @@ The directory holds only the compose file and `.env`; the image comes from the r
 
 ```bash
 sudo mkdir -p /opt/mcp/connectwise && cd /opt/mcp/connectwise
-sudo curl -fsSLo compose.yml https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.4.0/docker-compose.yml
-sudo curl -fsSLo .env https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.4.0/.env.example
+sudo curl -fsSLo compose.yml https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.5.0/docker-compose.yml
+sudo curl -fsSLo .env https://raw.githubusercontent.com/ecmsi/connectwise-manage-mcp/v2.5.0/.env.example
 sudo chmod 600 .env
 ```
 
-`compose.yml` already names `ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0`; to pin by digest, replace
+`compose.yml` already names `ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0`; to pin by digest, replace
 the tag with `@sha256:<digest from the release notes>`. Edit `.env`:
 
 ```
@@ -99,8 +99,8 @@ The image is public, so the pull needs no registry login. To run from a source c
 clone the tag and build the same image name locally before `up`:
 
 ```bash
-sudo git clone --branch v2.4.0 https://github.com/ecmsi/connectwise-manage-mcp.git src
-sudo docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0 src
+sudo git clone --branch v2.5.0 https://github.com/ecmsi/connectwise-manage-mcp.git src
+sudo docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0 src
 ```
 
 The last command prints `{"status":"ok"}`. The container's own log shows the mode it started in:
@@ -219,7 +219,7 @@ Read the release notes and the changelog for the new version first, then move th
 
 ```bash
 cd /opt/mcp/connectwise
-sudo sed -i 's/connectwise-manage-mcp:2.4.0/connectwise-manage-mcp:2.4.1/' compose.yml
+sudo sed -i 's/connectwise-manage-mcp:2.5.0/connectwise-manage-mcp:2.4.1/' compose.yml
 sudo docker compose pull && sudo docker compose up -d
 curl -s http://127.0.0.1:3101/health
 ```
@@ -251,7 +251,7 @@ For a host where Docker is not wanted, run the checkout under systemd with the u
 ```bash
 sudo useradd --system --home /opt/connectwise-mcp --shell /usr/sbin/nologin connectwise-mcp
 sudo mkdir -p /opt/connectwise-mcp && cd /opt/connectwise-mcp
-sudo git clone --branch v2.4.0 https://github.com/ecmsi/connectwise-manage-mcp.git app
+sudo git clone --branch v2.5.0 https://github.com/ecmsi/connectwise-manage-mcp.git app
 cd app && sudo npm ci --ignore-scripts && sudo npm run build && sudo npm prune --omit=dev
 sudo cp .env.example ../.env && sudo chmod 600 ../.env
 sudo chown -R connectwise-mcp:connectwise-mcp /opt/connectwise-mcp

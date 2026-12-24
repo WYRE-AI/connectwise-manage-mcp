@@ -77,7 +77,14 @@ import {
   handleAuthorize,
   handleToken,
 } from "./auth/routes.js";
-import { AuthError } from "./auth/types.js";
+import { AuthError, type EntraIdentity } from "./auth/types.js";
+import {
+  describeTiers,
+  resolveStaticTokenTier,
+  resolveTiers,
+  selectTier,
+  type AccessTier,
+} from "./auth/tiers.js";
 import {
   createMcpServer,
   resolveGatewayConfig,
@@ -96,7 +103,7 @@ import {
   verifyBearerHeader,
   type HttpAuthConfig,
 } from "./http-auth.js";
-import { resolveWriteMode, type WriteMode } from "./tool-policy.js";
+import { resolveWriteMode, type ToolAuditContext, type WriteMode } from "./tool-policy.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
 
@@ -198,6 +205,24 @@ export async function startHttpTransport(): Promise<HttpServer> {
   const writeMode = resolveWriteModeOrExit();
   const trustProxy = process.env.MCP_TRUST_PROXY === "1";
 
+  // Access tiers (optional): Entra role -> ConnectWise API member + write mode.
+  let tiers: AccessTier[];
+  let staticTokenTier: AccessTier | null;
+  try {
+    tiers = resolveTiers(process.env);
+    staticTokenTier = tiers.length > 0 ? resolveStaticTokenTier(process.env, tiers) : null;
+    if (tiers.length > 0 && !oauthEnabled) {
+      throw new Error("CW_TIERS selects an API member from the caller's Entra roles and needs MCP_OAUTH_ENABLED=true");
+    }
+    if (tiers.length > 0 && isGatewayMode) {
+      throw new Error("CW_TIERS cannot be combined with AUTH_MODE=gateway");
+    }
+  } catch (err) {
+    console.error(`Refusing to start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const tierMode = tiers.length > 0;
+
   let rateLimitPerMinute: number;
   let sseKeepaliveSeconds: number;
   try {
@@ -228,12 +253,21 @@ export async function startHttpTransport(): Promise<HttpServer> {
 
   if (oauthEnabled) {
     entraConfig = getEntraConfig();
+    if (tierMode) entraConfig.acceptedRoles = tiers.map((tier) => tier.role);
     jwksClient = createJwksClient(entraConfig);
     console.error(
-      `[auth] Entra ID OAuth enabled — tenant: ${entraConfig.tenantId}, required role: ${entraConfig.requiredRole}`,
+      tierMode
+        ? `[auth] Entra ID OAuth enabled — tenant: ${entraConfig.tenantId}, access tiers (lowest to highest): ${describeTiers(tiers)}`
+        : `[auth] Entra ID OAuth enabled — tenant: ${entraConfig.tenantId}, required role: ${entraConfig.requiredRole}`,
     );
     if (entraConfig.bearerToken) {
-      console.error("[auth] Static bearer token fallback enabled (CLI/Desktop)");
+      if (!tierMode) {
+        console.error("[auth] Static bearer token fallback enabled (CLI/Desktop)");
+      } else if (staticTokenTier) {
+        console.error(`[auth] Static bearer token accepted as tier ${staticTokenTier.name} (MCP_STATIC_TOKEN_TIER)`);
+      } else {
+        console.error("[auth] Static bearer token is NOT accepted in tier mode (set MCP_STATIC_TOKEN_TIER to allow it)");
+      }
     }
   }
 
@@ -347,6 +381,9 @@ export async function startHttpTransport(): Promise<HttpServer> {
       // Entra ID auth check
       // ------------------------------------------------------------------
       const handleMcp = async () => {
+        let identity: EntraIdentity | undefined;
+        let tier: AccessTier | null = null;
+
         if (oauthEnabled && entraConfig) {
           const authHeader = req.headers.authorization;
 
@@ -363,11 +400,13 @@ export async function startHttpTransport(): Promise<HttpServer> {
           const token = authHeader.slice(7);
 
           try {
-            let identity;
             // Static bearer token check (Claude Code CLI / Claude Desktop)
-            // Use timing-safe comparison to prevent token length oracle attacks
+            // Use timing-safe comparison to prevent token length oracle attacks.
+            // In tier mode a shared token carries no identity, so it is only
+            // accepted when MCP_STATIC_TOKEN_TIER names the tier it gets.
             const staticTokenMatch =
               entraConfig.bearerToken !== undefined &&
+              (!tierMode || staticTokenTier !== null) &&
               timingSafeEqual(
                 createHash("sha256").update(token).digest(),
                 createHash("sha256").update(entraConfig.bearerToken).digest(),
@@ -375,14 +414,20 @@ export async function startHttpTransport(): Promise<HttpServer> {
             if (staticTokenMatch) {
               identity = {
                 upn: "cli-user",
-                roles: [entraConfig.requiredRole],
+                roles: [staticTokenTier ? staticTokenTier.role : entraConfig.requiredRole],
                 oid: "static",
               };
             } else {
               identity = await validateToken(token, entraConfig, jwksClient!);
             }
+            if (tierMode) {
+              tier = selectTier(tiers, identity.roles);
+              if (!tier) {
+                throw new AuthError("Access denied: no role on this account grants access to this server", 403);
+              }
+            }
             console.error(
-              `[audit] ${identity.upn} | ${new Date().toISOString()} | POST /mcp`,
+              `[audit] ${identity.upn} | ${new Date().toISOString()} | POST /mcp${tier ? ` | tier ${tier.name}` : ""}`,
             );
           } catch (err) {
             if (err instanceof AuthError) {
@@ -429,7 +474,14 @@ export async function startHttpTransport(): Promise<HttpServer> {
         // ------------------------------------------------------------------
         // MCP handler
         // ------------------------------------------------------------------
-        const server = createMcpServer(configOverride, { writeMode });
+        // Tier mode: the caller's tier supplies the API member and the write
+        // mode for this request. CW_WRITE_MODE and CW_MANAGE_*_KEY are unused.
+        if (tier) configOverride = tier.config;
+        const auditContext: ToolAuditContext = { user: identity?.upn, tier: tier?.name };
+        const server = createMcpServer(configOverride, {
+          writeMode: tier ? tier.writeMode : writeMode,
+          auditContext,
+        });
         // With a keepalive, a POST is answered as text/event-stream and the SDK
         // writes an SSE comment line (": keepalive") every interval while the
         // tool runs, so a proxy with an idle timeout (Cloudflare: 100 s) keeps
@@ -485,7 +537,7 @@ export async function startHttpTransport(): Promise<HttpServer> {
       );
       console.error(`HTTP client authentication: ${describeHttpAuth(auth)}`);
       console.error(
-        `Write mode: ${writeMode}; rate limit: ${rateLimitPerMinute > 0 ? `${rateLimitPerMinute}/min per client` : "off"}` +
+        `Write mode: ${tierMode ? "per access tier" : writeMode}; rate limit: ${rateLimitPerMinute > 0 ? `${rateLimitPerMinute}/min per client` : "off"}` +
           `${trustProxy ? " (X-Forwarded-For trusted)" : ""}` +
           `; SSE keepalive: ${sseKeepaliveSeconds > 0 ? `every ${sseKeepaliveSeconds} s` : "off (JSON responses)"}`,
       );

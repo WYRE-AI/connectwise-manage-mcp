@@ -20,6 +20,7 @@ import { registerCardResources } from "./resources.js";
 import {
   PolicyMcpServer,
   resolveWriteMode,
+  type ToolAuditContext,
   type ToolAuditHook,
   type WriteMode,
 } from "./tool-policy.js";
@@ -54,6 +55,8 @@ export interface CreateMcpServerOptions {
   writeMode?: WriteMode;
   /** Per-call audit sink. Omit for the stderr default; `null` turns it off. */
   audit?: ToolAuditHook | null;
+  /** Caller and access tier stamped on every audit entry of this server. */
+  auditContext?: ToolAuditContext;
 }
 
 function writeModeFromEnv(): WriteMode {
@@ -134,7 +137,7 @@ export function createMcpServer(
   const server = new PolicyMcpServer(
     {
       name: "connectwise-manage-mcp",
-      version: "2.4.0",
+      version: "2.5.0",
     },
     {
       capabilities: {
@@ -146,6 +149,7 @@ export function createMcpServer(
     {
       writeMode: options.writeMode ?? writeModeFromEnv(),
       audit: options.audit,
+      auditContext: options.auditContext,
     },
   );
 

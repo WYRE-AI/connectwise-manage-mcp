@@ -3,6 +3,26 @@
 Versions from 2.0.0 on are this project's own. The one earlier tag, `v1.4.0-ecmsi.1`, carried the
 original project's version number and is superseded.
 
+## [2.5.0] - 2026-12-24
+
+### Added
+
+- **Access tiers: one endpoint, an API member per Entra role.** With `MCP_OAUTH_ENABLED=true`,
+  `CW_TIERS` lists tiers and `CW_TIER_<NAME>_ROLE`, `_PUBLIC_KEY`, `_PRIVATE_KEY` and optional
+  `_WRITE_MODE` pair an Entra app role with one ConnectWise API member. The roles in the caller's
+  token select the tier per request: that member's keys sign the ConnectWise calls and the tier's
+  write mode decides which tools are registered. A caller with several tier roles gets the tier
+  listed last; a caller with none gets `403`. Startup refuses an incomplete tier, a role mapped
+  twice, tiers without OAuth and tiers with `AUTH_MODE=gateway`. Without `CW_TIERS` nothing
+  changes.
+- **`user` and `tier` on the `tool_call` audit line** when the request was authenticated with an
+  Entra token.
+
+### Changed
+
+- **In tier mode the static `MCP_BEARER_TOKEN` is refused** unless `MCP_STATIC_TOKEN_TIER` names
+  the tier it is served with. A shared token has no identity to pick a tier from.
+
 ## [2.4.0] - 2026-12-01
 
 ### Added

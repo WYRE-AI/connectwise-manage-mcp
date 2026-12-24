@@ -9,13 +9,13 @@
 # .env, for example /opt/mcp/connectwise.
 #
 # The image is the one the release workflow publishes for each tag. To pin by
-# digest instead, replace ":2.4.0" with "@sha256:<digest from the release
+# digest instead, replace ":2.5.0" with "@sha256:<digest from the release
 # notes>". To run from a source checkout instead of the registry, build the
 # same tag locally first:
-#   docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0 <checkout>
+#   docker build --target production -t ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0 <checkout>
 services:
   connectwise-mcp:
-    image: ghcr.io/ecmsi/connectwise-manage-mcp:2.4.0
+    image: ghcr.io/ecmsi/connectwise-manage-mcp:2.5.0
     container_name: connectwise-mcp
     restart: unless-stopped
     env_file:

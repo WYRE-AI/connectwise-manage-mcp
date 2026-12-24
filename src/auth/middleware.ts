@@ -95,12 +95,15 @@ export async function validateToken(
 
       // Validate app role
       const roles: string[] = payload.roles ?? [];
-      if (!roles.includes(config.requiredRole)) {
+      const accepted = config.acceptedRoles ?? [config.requiredRole];
+      if (!roles.some((role) => accepted.includes(role))) {
         console.error(
-          `[auth] Role check failed — token has roles: [${roles.join(", ")}], required: ${config.requiredRole}`,
+          `[auth] Role check failed — token has roles: [${roles.join(", ")}], accepted: [${accepted.join(", ")}]`,
         );
         throw new AuthError(
-          `Access denied: missing required role '${config.requiredRole}'`,
+          config.acceptedRoles
+            ? "Access denied: no role on this account grants access to this server"
+            : `Access denied: missing required role '${config.requiredRole}'`,
           403,
         );
       }
