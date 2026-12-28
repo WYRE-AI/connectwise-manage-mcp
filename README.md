@@ -113,6 +113,7 @@ needed.
 - `cw_create_ticket` — Create a new service ticket. Optional `parentTicketId` (the same field `cw_get_ticket` returns) creates the ticket as a child of that parent. Optional `siteId` (see `cw_list_company_sites`) and `ownerId` (a member id) set the site and owner at creation. `automaticEmailContactFlag`, `automaticEmailResourceFlag` and `automaticEmailCcFlag` are opt-in and sent only when set; the board's own new-ticket notification settings in Manage still apply.
 - `cw_update_ticket` — Update a ticket (JSON Patch)
 - `cw_bundle_tickets` — Write. Bundle tickets by attaching one or more child tickets to a parent in one `POST /service/tickets/{parentTicketId}/attachChildren` call. A child already bundled under another parent is moved to the new parent. Does not merge ticket contents.
+- `cw_merge_tickets` — Write. Merge tickets by absorbing one or more child tickets into a parent in one `POST /service/tickets/{parentId}/merge` call and setting the merged tickets to a required closed status that is valid on their board (Manage rejects an open status). Destructive; if the outcome is unknown (timeout or lost response), check the affected tickets before retrying.
 - `cw_get_ticket_notes` — Get all notes on a ticket (including child ticket notes)
 - `cw_add_ticket_note` — Add a note to a ticket (discussion, internal, or resolution). **Nothing is emailed unless `processNotifications` is true.** `emailContactFlag`, `emailResourceFlag`, `emailCcFlag`, and `emailCc` are not ServiceNote fields and are not sent (posting them is a ConnectWise 400). A true flag only turns on `processNotifications`. Recipients come from the ticket `automaticEmailContactFlag`, `automaticEmailResourceFlag`, `automaticEmailCcFlag`, and `automaticEmailCc`. Optional `memberId` is sent as `member.id` and sets the author; omit it and Manage attributes the note to the API member. The create response reports `internalFlag` / `externalFlag` from the note type that was stored, so an internal note is not also reported as external.
 
@@ -134,7 +135,7 @@ needed.
 ### Projects
 - `cw_search_projects` — Search projects. With no `conditions`, returns open projects only (`closedFlag = false`). With any `conditions` (e.g. `id in (264,269)` or `company/name like '%Iris%'`), returns open and closed projects that match, unless the conditions filter on `status` or `closedFlag`. Pass `activeOnly` to force open-only (`true`) or include closed (`false`), and `fields` to trim the payload
 - `cw_get_project` — Get a project by ID
-- `cw_create_project` — Create a new project
+- `cw_create_project` — Create a new project. ConnectWise requires `name`, `boardId`, `companyId`, `billingMethod` (`ActualRates`, `FixedFee`, `NotToExceed` or `OverrideRate`) and ISO 8601 dates `estimatedStart` and `estimatedEnd` (e.g. `2027-01-04T00:00:00Z`). The tool rejects calls missing `billingMethod` or either date before sending a request. Optional fields include `billingAmount` (usually required for `FixedFee` and `NotToExceed`), `billingRateType` (`StaffMember` or `WorkRole`), `budgetHours`, `typeId`, `contactId`, `description` and `managerId`.
 - `cw_search_project_tickets` — Search tickets under a project
 - `cw_get_project_ticket` — Get a specific project ticket by ID
 - `cw_get_project_ticket_notes` — Get all notes on a project ticket (including child ticket notes)
