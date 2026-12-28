@@ -89,6 +89,7 @@ const ADDITIVE_WRITE_TOOLS = new Set([
   "cw_create_agreement_addition",
   "cw_create_catalog_item",
   "cw_create_company",
+  "cw_create_configuration",
   "cw_create_contact",
   "cw_create_project",
   "cw_create_schedule_entry",
@@ -105,6 +106,7 @@ const DESTRUCTIVE_WRITE_TOOLS = new Set([
   "cw_update_agreement_addition",
   "cw_update_catalog_item",
   "cw_update_company",
+  "cw_update_configuration",
   "cw_update_contact",
   "cw_update_contact_types",
   "cw_update_invoice",
@@ -146,7 +148,7 @@ async function listTools(): Promise<ListedTool[]> {
 describe("MCP tool annotations", () => {
   it("advertises an explicit readOnlyHint on every registered tool", async () => {
     const tools = await listTools();
-    expect(tools.length).toBe(90);
+    expect(tools.length).toBe(92);
 
     const missing = tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== "boolean");
     expect(missing.map((tool) => tool.name)).toEqual([]);
@@ -183,16 +185,16 @@ describe("MCP tool annotations", () => {
     );
     expect(destructive.sort()).toEqual([...DESTRUCTIVE_WRITE_TOOLS].sort());
 
-    // Final counts for the release notes: 63 read / 27 write (12 additive + 15
-    // destructive). Conduit tiers are 63 read / 25 write / 1 admin; the admin
-    // tool (cw_close_adjustment) is a destructive write at the MCP layer, and
-    // cw_merge_tickets is another destructive write at the MCP layer.
+    // Final counts for the release notes: 63 read / 29 write (13 additive + 16
+    // destructive). Conduit tiers count cw_close_adjustment as the admin tool;
+    // it is a destructive write at the MCP layer, and cw_merge_tickets is
+    // another destructive write at the MCP layer.
     // cw_create_time_entry is destructive because it may PATCH ticket flags.
     expect({
       read: read.length,
       write: write.length,
       destructive: destructive.length,
       additive: write.length - destructive.length,
-    }).toEqual({ read: 63, write: 27, destructive: 15, additive: 12 });
+    }).toEqual({ read: 63, write: 29, destructive: 16, additive: 13 });
   });
 });
