@@ -807,6 +807,12 @@ Go to: **Azure portal → Enterprise applications → CWM-MCP-Server → Users a
 
 Select the user or group, assign the **CWM Access** role, and click **Assign**. See [`entra-app-registration.md`](entra-app-registration.md) Step 8 for details.
 
+### Token Refresh for Claude.ai
+
+Claude.ai must renew its access token after about an hour. When `POST /token` receives `grant_type=refresh_token`, the server always sends Entra ID the same scopes it requested during sign-in: `api://<client-id>/access_as_user openid profile email offline_access`. This applies whether or not the client includes `scope`. Clients cannot request different scopes through this endpoint.
+
+Older versions of the server forwarded refresh requests without a scope when the client omitted one. Because the Entra app registration is used as both the client and the API, Entra ID rejects that request with `AADSTS90009`, and the user has to reconnect. If this error still occurs, confirm that the deployed image includes the refresh fix. If the refresh token itself has expired or been revoked, Entra ID returns `invalid_grant` and the user needs to sign in again.
+
 ### OAuth Completes but Token Validation Fails (Audience Mismatch)
 
 Check server logs for the actual audience in the token:

@@ -193,6 +193,7 @@ export function handleAuthorize(
 // POST /token
 //
 // Proxies the token exchange to Azure AD, replacing client_id.
+// Refresh requests always receive the same scopes as the authorization request.
 // ---------------------------------------------------------------------------
 
 export async function handleToken(
@@ -208,8 +209,10 @@ export async function handleToken(
   params.set("client_id", config.clientId);
   params.delete("resource");
 
-  // If scope is present (e.g. sent by Claude.ai), replace it with our API scope
-  if (params.has("scope")) {
+  // OAuth clients may omit scope on refresh. The same Entra app is both the
+  // client and the API, and a refresh without the API scope fails with
+  // AADSTS90009, so always send the scopes requested at authorization.
+  if (params.has("scope") || params.get("grant_type") === "refresh_token") {
     params.set(
       "scope",
       `api://${config.clientId}/access_as_user openid profile email offline_access`,
