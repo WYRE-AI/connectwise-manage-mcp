@@ -11,7 +11,7 @@ vi.mock("../url-guard.js", () => ({
 
 const { CwManageClient, REQUEST_TIMEOUT_MS } = await import("../api-client.js");
 const { TICKET_COUNT_TIMEOUT_MS } = await import("../tools/tickets.js");
-const { default: worker } = await import("../worker.js");
+const { signedWorkerFetch } = await import("./signed-worker.js");
 
 function fakeResponse(body: unknown, status = 200): Response {
   return {
@@ -93,7 +93,7 @@ describe("count budget covers the gateway hostname check", () => {
         ),
       ),
     );
-    const res = await worker.fetch(
+    const res = await signedWorkerFetch(
       new Request("http://worker.local/mcp", {
         method: "POST",
         headers: {

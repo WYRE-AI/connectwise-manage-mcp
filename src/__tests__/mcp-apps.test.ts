@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import {
   buildTicketCard,
   applyBrandInjection,
@@ -35,7 +35,7 @@ const MCP_HEADERS = {
 };
 
 async function mcp(body: unknown): Promise<unknown> {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: MCP_HEADERS,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 
 const headers = {
   Accept: "application/json, text/event-stream",
@@ -16,7 +16,7 @@ interface ToolResult {
 }
 
 async function rpc(method: string, params: unknown): Promise<unknown> {
-  const response = await worker.fetch(new Request("http://worker.local/mcp", {
+  const response = await signedWorkerFetch(new Request("http://worker.local/mcp", {
     method: "POST",
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),

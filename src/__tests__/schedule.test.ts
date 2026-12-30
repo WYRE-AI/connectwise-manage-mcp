@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CwManageClient } from "../api-client.js";
 import { registerScheduleTools } from "../tools/schedule.js";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 
 function updateSchema() {
   let shape: z.ZodRawShape | undefined;
@@ -50,7 +50,7 @@ describe("cw_update_schedule_entry schema", () => {
   });
 
   it("advertises value as required for add and replace only", async () => {
-    const response = await worker.fetch(new Request("http://worker.local/mcp", {
+    const response = await signedWorkerFetch(new Request("http://worker.local/mcp", {
       method: "POST",
       headers: {
         Accept: "application/json, text/event-stream",
@@ -83,7 +83,7 @@ describe("cw_update_schedule_entry schema", () => {
   });
 
   it("marks search and list read-only, create additive, and update as a write", async () => {
-    const response = await worker.fetch(new Request("http://worker.local/mcp", {
+    const response = await signedWorkerFetch(new Request("http://worker.local/mcp", {
       method: "POST",
       headers: {
         Accept: "application/json, text/event-stream",

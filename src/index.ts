@@ -62,25 +62,8 @@ import {
   resolveGatewayConfig,
   type CwManageConfig,
 } from "./mcp-server.js";
-import { verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
+import { KNOWN_PLACEHOLDER_SECRETS, verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
 import { isValidHostHeader, parseRequestTarget } from "./request-target.js";
-
-/**
- * Public example values. A copied placeholder must not verify as a real
- * secret, and MCP_ALLOW_INSECURE_DEV does not bypass this list.
- */
-const KNOWN_PLACEHOLDER_SECRETS = new Set([
-  "replace-with-a-real-secret",
-  "your-s2s-secret",
-  "your-secret",
-  "changeme",
-  "change-me",
-  "placeholder",
-  "secret",
-  "example",
-  "replace-me",
-  "s2s-secret",
-]);
 
 const LOOPBACK_HOST = "127.0.0.1";
 

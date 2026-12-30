@@ -7,6 +7,7 @@
  */
 
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { signedWorkerFetch } from "./signed-worker.js";
 import worker, { type Env } from "../worker.js";
 
 const MCP_HEADERS = {
@@ -15,7 +16,7 @@ const MCP_HEADERS = {
 };
 
 async function mcp(body: unknown, env: Env = {}): Promise<Response> {
-  return worker.fetch(
+  return signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: MCP_HEADERS,
@@ -46,7 +47,7 @@ describe("Cloudflare Worker entrypoint", () => {
       {},
     );
     expect(res.status).toBe(204);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
   it("404s unknown paths", async () => {
@@ -88,7 +89,7 @@ describe("Cloudflare Worker entrypoint", () => {
   });
 
   it("lists the full tool set when credentials are supplied via gateway headers", async () => {
-    const res = await worker.fetch(
+    const res = await signedWorkerFetch(
       new Request("http://worker.local/mcp", {
         method: "POST",
         headers: GATEWAY_HEADERS,
@@ -154,7 +155,7 @@ describe("Cloudflare Worker entrypoint", () => {
     };
 
     async function withAuth(env: Env, authorization?: string, body: unknown = call): Promise<Response> {
-      return worker.fetch(
+      return signedWorkerFetch(
         new Request("http://worker.local/mcp", {
           method: "POST",
           headers: authorization ? { ...MCP_HEADERS, Authorization: authorization } : MCP_HEADERS,

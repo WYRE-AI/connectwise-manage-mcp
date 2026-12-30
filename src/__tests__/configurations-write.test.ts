@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import { buildConfigurationPatch } from "../tools/configuration-update.js";
 
 const GATEWAY_HEADERS = {
@@ -18,7 +18,7 @@ function fakeResponse(body: unknown): Response {
 }
 
 async function callTool(name: string, args: Record<string, unknown>) {
-  const response = await worker.fetch(
+  const response = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: GATEWAY_HEADERS,

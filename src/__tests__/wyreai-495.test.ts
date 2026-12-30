@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import { buildTicketNoteBody, SERVICE_NOTE_REJECTED_EMAIL_FIELDS } from "../tools/note-payload.js";
 import {
   buildCreateTimeEntryBody,
@@ -33,7 +33,7 @@ function fakeResponse(body: unknown, status = 200): Response {
 }
 
 async function mcp(method: string, params: unknown, id = 1): Promise<Record<string, unknown>> {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: GATEWAY_HEADERS,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import { REQUEST_TIMEOUT_MS } from "../api-client.js";
 import { TICKET_COUNT_TIMEOUT_MS } from "../tools/tickets.js";
 
@@ -22,7 +22,7 @@ function fakeResponse(body: unknown, status = 200): Response {
 }
 
 async function callSearch(args: Record<string, unknown>) {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: MCP_HEADERS,
