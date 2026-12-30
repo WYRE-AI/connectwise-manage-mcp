@@ -277,6 +277,29 @@ describe("HTTP startup fails closed without CONDUIT_S2S_SECRET", () => {
     );
   });
 
+  it.each(["0", "1"])("refuses 31 characters after trimming with MCP_ALLOW_INSECURE_DEV=%s", async (flag) => {
+    const secret = "x".repeat(31);
+    process.env.CONDUIT_S2S_SECRET = ` ${secret} `;
+    process.env.MCP_ALLOW_INSECURE_DEV = flag;
+    process.env.AUTH_MODE = "gateway";
+
+    const logs = captureStderr();
+    installExitSpy();
+    await expect(startHttpTransport()).rejects.toThrow("process.exit:1");
+    expect(logs.text()).toContain("CONDUIT_S2S_SECRET is shorter than 32 characters");
+    expect(logs.text()).not.toContain(secret);
+  });
+
+  it("starts with a 32-character secret", async () => {
+    process.env.CONDUIT_S2S_SECRET = "x".repeat(32);
+    delete process.env.MCP_ALLOW_INSECURE_DEV;
+    process.env.AUTH_MODE = "gateway";
+    process.env.MCP_HTTP_HOST = "127.0.0.1";
+
+    const { server } = await listen();
+    expect(server.listening).toBe(true);
+  });
+
   it("starts with a warning and binds 127.0.0.1 when MCP_ALLOW_INSECURE_DEV=1", async () => {
     delete process.env.CONDUIT_S2S_SECRET;
     delete process.env.MCP_HTTP_HOST;

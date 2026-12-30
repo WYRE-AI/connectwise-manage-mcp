@@ -34,7 +34,7 @@ Conduit runs `connectwise-manage-mcp` as a container sidecar. The gateway signs 
 
 Set `MCP_TRANSPORT=http` and provide a real `CONDUIT_S2S_SECRET`. Use `AUTH_MODE=env` (default) for `CW_MANAGE_*` credentials or `AUTH_MODE=gateway` for per-request `X-CW-*` headers. Both modes require a valid [X-Gateway-S2S signature](#http-authentication) on every `/mcp` request.
 
-The HTTP server refuses to start with a missing or placeholder secret. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret and forces the listener to `127.0.0.1`. Placeholders are always refused.
+The HTTP server requires a non-placeholder secret of at least 32 characters after trimming whitespace. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret and forces the listener to `127.0.0.1`. Placeholders and short non-empty secrets are always refused.
 
 ### Self-hosted Cloudflare Worker (not supported for production)
 
@@ -63,8 +63,8 @@ This repo does not ship a Durable Object entry.
 | `MCP_TRANSPORT` | No | `stdio` (default) or `http` |
 | `MCP_HTTP_PORT` | No | HTTP port (default: `8080`) |
 | `MCP_HTTP_HOST` | No | Bind address when `MCP_TRANSPORT=http`. Defaults to `127.0.0.1`. A configured `CONDUIT_S2S_SECRET` honors this value. The container image sets `0.0.0.0`. |
-| `CONDUIT_S2S_SECRET` | Yes for HTTP | Service-to-service secret. The HTTP server logs an error and exits non-zero when this is empty or a known placeholder (`changeme`, `secret`, `your-s2s-secret`, `replace-me`, and similar). Compose will not start when it is unset. Never commit a real value. Leave it empty in `.env.example`. |
-| `MCP_ALLOW_INSECURE_DEV` | No | Set to `1` only for local development to start HTTP without `CONDUIT_S2S_SECRET`. The process logs a warning, does not enforce `X-Gateway-S2S`, and listens on `127.0.0.1` only (a wider `MCP_HTTP_HOST` is overridden). A placeholder secret is still refused. |
+| `CONDUIT_S2S_SECRET` | Yes for HTTP | Service-to-service secret. The HTTP server logs an error and exits non-zero when this is empty, shorter than 32 characters after trimming, or a known placeholder (`changeme`, `secret`, `your-s2s-secret`, `replace-me`, and similar). Compose will not start when it is unset. Never commit a real value. Leave it empty in `.env.example`. |
+| `MCP_ALLOW_INSECURE_DEV` | No | Set to `1` only for local development to start HTTP without `CONDUIT_S2S_SECRET`. The process logs a warning, does not enforce `X-Gateway-S2S`, and listens on `127.0.0.1` only (a wider `MCP_HTTP_HOST` is overridden). Placeholders and short non-empty secrets are still refused. |
 | `AUTH_MODE` | No | `env` (default) or `gateway`. Gateway mode requires `X-CW-Company-Id`, `X-CW-Public-Key`, `X-CW-Private-Key`, and `X-CW-Client-Id` on each `/mcp` request. `env` uses `CW_MANAGE_*` after S2S auth succeeds. |
 
 `/health` is a health check (no credentials required) and does not read ConnectWise credentials. The stdio transport does not use `CONDUIT_S2S_SECRET`.
