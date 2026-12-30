@@ -65,6 +65,8 @@ In `AUTH_MODE=gateway`, `/mcp` also requires `X-CW-Company-Id`, `X-CW-Public-Key
 
 Entra OAuth discovery routes stay available when `MCP_OAUTH_ENABLED=true`. `POST /mcp` still requires a valid `X-Gateway-S2S` header when the secret is set.
 
+For every Entra token refresh through `POST /token`, the server sends Entra ID the same fixed scopes as the initial authorization request, even if the client omits `scope`. See [Token Refresh for Claude.ai](AZURE_ACA_DEPLOYMENT.md#token-refresh-for-claudeai).
+
 ### API Base URL (`CW_MANAGE_URL`)
 
 | Instance Type | URL |
