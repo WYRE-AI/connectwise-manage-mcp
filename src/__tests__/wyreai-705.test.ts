@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 
 const GATEWAY_HEADERS = {
   Accept: "application/json, text/event-stream",
@@ -26,7 +26,7 @@ function fakeResponse(body: unknown, status = 200): Response {
 }
 
 async function callTool(name: string, args: Record<string, unknown>) {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: GATEWAY_HEADERS,

@@ -22,6 +22,23 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+/**
+ * Public example values. A copied placeholder must not verify as a real
+ * secret, and MCP_ALLOW_INSECURE_DEV does not bypass this list.
+ */
+export const KNOWN_PLACEHOLDER_SECRETS = new Set([
+  "replace-with-a-real-secret",
+  "your-s2s-secret",
+  "your-secret",
+  "changeme",
+  "change-me",
+  "placeholder",
+  "secret",
+  "example",
+  "replace-me",
+  "s2s-secret",
+]);
+
 /** Request header carrying the S2S proof. Node lowercases incoming header names. */
 export const S2S_HEADER = "x-gateway-s2s";
 

@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { EventEmitter } from "node:events";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import { CwApiError, CwManageClient, hasApiStatus } from "../api-client.js";
 import {
   MAX_DETAIL_ERRORS,
@@ -518,7 +518,7 @@ describe("an MCP tool call on a failed response", () => {
   };
 
   async function call(name: string, args: unknown) {
-    const res = await worker.fetch(
+    const res = await signedWorkerFetch(
       new Request("http://worker.local/mcp", {
         method: "POST",
         headers,

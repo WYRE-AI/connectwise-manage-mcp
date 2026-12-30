@@ -62,25 +62,8 @@ import {
   resolveGatewayConfig,
   type CwManageConfig,
 } from "./mcp-server.js";
-import { verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
+import { KNOWN_PLACEHOLDER_SECRETS, verifyS2sHeader, S2S_HEADER } from "./s2s-verify.js";
 import { isValidHostHeader, parseRequestTarget } from "./request-target.js";
-
-/**
- * Public example values. A copied placeholder must not verify as a real
- * secret, and MCP_ALLOW_INSECURE_DEV does not bypass this list.
- */
-const KNOWN_PLACEHOLDER_SECRETS = new Set([
-  "replace-with-a-real-secret",
-  "your-s2s-secret",
-  "your-secret",
-  "changeme",
-  "change-me",
-  "placeholder",
-  "secret",
-  "example",
-  "replace-me",
-  "s2s-secret",
-]);
 
 const LOOPBACK_HOST = "127.0.0.1";
 
@@ -174,13 +157,17 @@ async function startStdioTransport(): Promise<void> {
 let httpServer: HttpServer | undefined;
 
 export async function startHttpTransport(): Promise<HttpServer> {
+  const authMode = process.env.AUTH_MODE || "env";
+  if (authMode !== "env" && authMode !== "gateway") {
+    console.error('Invalid AUTH_MODE: expected "env" or "gateway".');
+    process.exit(1);
+  }
   const s2sSecret = resolveHttpS2sSecret();
   const port = parseInt(process.env.MCP_HTTP_PORT || "8080", 10);
   // Loopback unless the operator opts into a wider bind. A wider bind is
   // honored only when CONDUIT_S2S_SECRET is set. The insecure-dev bypass
   // always listens on 127.0.0.1, including when the image sets 0.0.0.0.
   const host = resolveListenHost(s2sSecret);
-  const authMode = process.env.AUTH_MODE || "env";
   const isGatewayMode = authMode === "gateway";
 
   // ---------------------------------------------------------------------------

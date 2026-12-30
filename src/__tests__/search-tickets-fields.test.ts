@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import { REQUEST_TIMEOUT_MS } from "../api-client.js";
 
 const MCP_HEADERS = {
@@ -21,7 +21,7 @@ function fakeResponse(body: unknown): Response {
 }
 
 async function mcp(body: unknown): Promise<unknown> {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: MCP_HEADERS,

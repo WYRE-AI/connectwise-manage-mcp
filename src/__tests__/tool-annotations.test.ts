@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import {
   READ_ONLY,
   ADDITIVE_WRITE,
@@ -126,7 +126,7 @@ type ToolAnnotations = {
 type ListedTool = { name: string; annotations?: ToolAnnotations };
 
 async function listTools(): Promise<ListedTool[]> {
-  const response = await worker.fetch(
+  const response = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: {

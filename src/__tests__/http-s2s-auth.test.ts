@@ -36,7 +36,7 @@ vi.mock("../api-client.js", async (importOriginal) => {
 
 import { startHttpTransport } from "../index.js";
 
-const S2S_SECRET = "s2s-do-not-log-7f3a9c";
+const S2S_SECRET = "s2s-do-not-log-7f3a9c-local-test-key";
 const ENV_COMPANY = "env-company-must-not-be-used";
 const ENV_PUBLIC = "env-public-must-not-be-used";
 const ENV_PRIVATE = "env-private-must-not-be-used";
@@ -195,6 +195,17 @@ afterEach(async () => {
   }
   restoreEnv();
   resetCredentialSpies();
+});
+
+describe("HTTP AUTH_MODE", () => {
+  it.each(["unknown", "basic"])("refuses to start with AUTH_MODE=%s", async (mode) => {
+    process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
+    process.env.AUTH_MODE = mode;
+    const logs = captureStderr();
+    installExitSpy();
+    await expect(startHttpTransport()).rejects.toThrow("process.exit:1");
+    expect(logs.text()).toContain('Invalid AUTH_MODE: expected "env" or "gateway".');
+  });
 });
 
 describe("HTTP startup fails closed without CONDUIT_S2S_SECRET", () => {
@@ -374,7 +385,7 @@ describe("gateway /mcp auth", () => {
       path: "/mcp",
       headers: mcpHeaders({
         ...credentialHeaders,
-        "x-gateway-s2s": mintS2sHeader("wrong-secret"),
+        "x-gateway-s2s": mintS2sHeader("wrong-secret".repeat(3)),
       }),
       body: toolsListBody,
     });
@@ -486,11 +497,12 @@ describe("gateway /mcp auth", () => {
 });
 
 describe("env-mode HTTP still requires S2S", () => {
-  it("uses CW_MANAGE_* after a valid S2S header and ignores a partial header set", async () => {
+  it.each([undefined, "env"])("uses CW_MANAGE_* and ignores partial headers with AUTH_MODE=%s", async (mode) => {
     process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
     delete process.env.MCP_ALLOW_INSECURE_DEV;
     process.env.MCP_HTTP_HOST = "127.0.0.1";
-    process.env.AUTH_MODE = "env";
+    if (mode === undefined) delete process.env.AUTH_MODE;
+    else process.env.AUTH_MODE = mode;
     useCredentialEnv();
 
     const port = (await listen()).port;

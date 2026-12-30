@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import {
   CONTACT_TYPE_PATCH_ERROR,
   assertContactPatchOperations,
@@ -31,7 +31,7 @@ function fakeResponse(body: unknown, status = 200): Response {
 }
 
 async function mcp(method: string, params: unknown, id = 1): Promise<Record<string, unknown>> {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers: GATEWAY_HEADERS,

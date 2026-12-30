@@ -13,9 +13,7 @@ This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) serve
 
 [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/WYRE-AI/connectwise-manage-mcp/tree/main)
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/WYRE-AI/connectwise-manage-mcp)
-
-> **Note on registry auth:** This server depends only on public npm packages, so the Cloudflare and DigitalOcean cloud builders install its dependencies anonymously — no token is required for one-click deploy. (If a future release adds a private `@wyre-ai/*` dependency, you would supply a GitHub PAT with `read:packages` as a build variable — `NODE_AUTH_TOKEN` for Cloudflare Workers, a build-time `GITHUB_TOKEN` secret for DigitalOcean.)
+> **Note on registry auth:** DigitalOcean can install this server's public npm dependencies without a registry token. (If a future release adds a private `@wyre-ai/*` dependency, you would supply a GitHub PAT with `read:packages` as a build variable — `NODE_AUTH_TOKEN` for Cloudflare Workers, a build-time `GITHUB_TOKEN` secret for DigitalOcean.)
 >
 > **Installing the published package:** The released package is published to the [GitHub Packages](https://github.com/WYRE-AI/connectwise-manage-mcp/pkgs/npm/connectwise-manage-mcp) npm registry, which requires authentication on every install (even for public packages). To install it, authenticate npm to `npm.pkg.github.com` with a GitHub PAT that has `read:packages`:
 >
@@ -25,6 +23,30 @@ This is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) serve
 > ```
 
 For deploying to **Azure Container Apps** with Entra ID OAuth 2.1, see [AZURE_ACA_DEPLOYMENT.md](AZURE_ACA_DEPLOYMENT.md).
+
+## Deployment models
+
+### Behind Conduit (supported)
+
+Conduit runs `connectwise-manage-mcp` as a container sidecar. The gateway signs every `/mcp` request with `X-Gateway-S2S`, and the sidecar receives its own `CONDUIT_S2S_SECRET`. Behind Conduit, CONDUIT_S2S_SECRET is the per-vendor key Conduit issues, not a shared master secret. This is the supported production path.
+
+### Self-hosted Node container (supported, with S2S)
+
+Set `MCP_TRANSPORT=http` and provide a real `CONDUIT_S2S_SECRET`. Use `AUTH_MODE=env` (default) for `CW_MANAGE_*` credentials or `AUTH_MODE=gateway` for per-request `X-CW-*` headers. Both modes require a valid [X-Gateway-S2S signature](#http-authentication) on every `/mcp` request.
+
+The HTTP server refuses to start with a missing or placeholder secret. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret and forces the listener to `127.0.0.1`. Placeholders are always refused.
+
+### Self-hosted Cloudflare Worker (not supported for production)
+
+The Worker entry (`src/worker.ts`) requires `CONDUIT_S2S_SECRET` as a Worker secret. Every `/mcp` request except OPTIONS preflight requires a valid `X-Gateway-S2S` header signed with that secret, regardless of `AUTH_MODE`. A missing or invalid signature returns 401. A missing secret, a placeholder, or a secret shorter than 32 characters returns 503. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. It never permits a placeholder or a non-empty secret shorter than 32 characters.
+
+Gateway mode also requires the `X-CW-*` credential headers. In env mode (default), configuring ConnectWise credentials also requires `MCP_BEARER_TOKEN` and a matching `Authorization: Bearer <token>` header.
+
+By default the Worker sends no `Access-Control-Allow-Origin` header. Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins to allow. The Deploy to Cloudflare button was removed because the setup flow does not prompt for `CONDUIT_S2S_SECRET`.
+
+### Durable Objects
+
+This repo does not ship a Durable Object entry.
 
 ## Configuration
 
@@ -45,7 +67,7 @@ For deploying to **Azure Container Apps** with Entra ID OAuth 2.1, see [AZURE_AC
 | `MCP_ALLOW_INSECURE_DEV` | No | Set to `1` only for local development to start HTTP without `CONDUIT_S2S_SECRET`. The process logs a warning, does not enforce `X-Gateway-S2S`, and listens on `127.0.0.1` only (a wider `MCP_HTTP_HOST` is overridden). A placeholder secret is still refused. |
 | `AUTH_MODE` | No | `env` (default) or `gateway`. Gateway mode requires `X-CW-Company-Id`, `X-CW-Public-Key`, `X-CW-Private-Key`, and `X-CW-Client-Id` on each `/mcp` request. `env` uses `CW_MANAGE_*` after S2S auth succeeds. |
 
-`/health` stays unauthenticated and does not read ConnectWise credentials. The stdio transport does not use `CONDUIT_S2S_SECRET`.
+`/health` is a health check (no credentials required) and does not read ConnectWise credentials. The stdio transport does not use `CONDUIT_S2S_SECRET`.
 
 ### HTTP authentication
 

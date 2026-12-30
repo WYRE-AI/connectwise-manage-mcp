@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import worker from "../worker.js";
+import { signedWorkerFetch } from "./signed-worker.js";
 import {
   clearCommunicationTypeCache,
   pickEmailType,
@@ -34,7 +34,7 @@ async function mcp(
   params: unknown,
   headers: Record<string, string> = GATEWAY_HEADERS,
 ): Promise<Record<string, unknown>> {
-  const res = await worker.fetch(
+  const res = await signedWorkerFetch(
     new Request("http://worker.local/mcp", {
       method: "POST",
       headers,
