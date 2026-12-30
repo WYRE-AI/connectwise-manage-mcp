@@ -28,7 +28,7 @@ For deploying to **Azure Container Apps** with Entra ID OAuth 2.1, see [AZURE_AC
 
 ### Behind Conduit (supported)
 
-Conduit runs `connectwise-manage-mcp` as a container sidecar. The gateway signs every `/mcp` request with `X-Gateway-S2S`, and the sidecar receives its own `CONDUIT_S2S_SECRET`. This is the supported production path.
+Conduit runs `connectwise-manage-mcp` as a container sidecar. The gateway signs every `/mcp` request with `X-Gateway-S2S`, and the sidecar receives its own `CONDUIT_S2S_SECRET`. Behind Conduit, CONDUIT_S2S_SECRET is the per-vendor key Conduit issues, not a shared master secret. This is the supported production path.
 
 ### Self-hosted Node container (supported, with S2S)
 
@@ -38,7 +38,7 @@ The HTTP server refuses to start with a missing or placeholder secret. For local
 
 ### Self-hosted Cloudflare Worker (not supported for production)
 
-The Worker entry (`src/worker.ts`) requires `CONDUIT_S2S_SECRET` as a Worker secret. Every `/mcp` request except OPTIONS preflight requires a valid `X-Gateway-S2S` header signed with that secret, regardless of `AUTH_MODE`. A missing or invalid signature returns 401. A missing or placeholder secret returns 503. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. It never permits a placeholder.
+The Worker entry (`src/worker.ts`) requires `CONDUIT_S2S_SECRET` as a Worker secret. Every `/mcp` request except OPTIONS preflight requires a valid `X-Gateway-S2S` header signed with that secret, regardless of `AUTH_MODE`. A missing or invalid signature returns 401. A missing secret, a placeholder, or a secret shorter than 32 characters returns 503. For local development only, `MCP_ALLOW_INSECURE_DEV=1` permits an empty secret. It never permits a placeholder or a non-empty secret shorter than 32 characters.
 
 Gateway mode also requires the `X-CW-*` credential headers. In env mode (default), configuring ConnectWise credentials also requires `MCP_BEARER_TOKEN` and a matching `Authorization: Bearer <token>` header.
 
@@ -67,7 +67,7 @@ This repo does not ship a Durable Object entry.
 | `MCP_ALLOW_INSECURE_DEV` | No | Set to `1` only for local development to start HTTP without `CONDUIT_S2S_SECRET`. The process logs a warning, does not enforce `X-Gateway-S2S`, and listens on `127.0.0.1` only (a wider `MCP_HTTP_HOST` is overridden). A placeholder secret is still refused. |
 | `AUTH_MODE` | No | `env` (default) or `gateway`. Gateway mode requires `X-CW-Company-Id`, `X-CW-Public-Key`, `X-CW-Private-Key`, and `X-CW-Client-Id` on each `/mcp` request. `env` uses `CW_MANAGE_*` after S2S auth succeeds. |
 
-`/health` stays unauthenticated and does not read ConnectWise credentials. The stdio transport does not use `CONDUIT_S2S_SECRET`.
+`/health` is a health check (no credentials required) and does not read ConnectWise credentials. The stdio transport does not use `CONDUIT_S2S_SECRET`.
 
 ### HTTP authentication
 

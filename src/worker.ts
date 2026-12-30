@@ -77,6 +77,8 @@ function hasEnvCredentials(env: Env): boolean {
   );
 }
 
+const MIN_S2S_SECRET_LENGTH = 32;
+
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers":
@@ -102,6 +104,11 @@ function withCors(res: Response, request: Request, env: Env): Response {
     env.CORS_ALLOWED_ORIGINS?.split(",").some((entry) => entry.trim() === origin)
   ) {
     headers.set("Access-Control-Allow-Origin", origin);
+  }
+  if (
+    env.CORS_ALLOWED_ORIGINS &&
+    !headers.get("Vary")?.split(",").some((field) => field.trim().toLowerCase() === "origin")
+  ) {
     headers.append("Vary", "Origin");
   }
   return new Response(res.body, {
@@ -133,10 +140,14 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/mcp") {
     const secret = env.CONDUIT_S2S_SECRET?.trim() ?? "";
     if (
+      (secret.length > 0 && secret.length < MIN_S2S_SECRET_LENGTH) ||
       KNOWN_PLACEHOLDER_SECRETS.has(secret.toLowerCase()) ||
       (!secret && env.MCP_ALLOW_INSECURE_DEV !== "1")
     ) {
-      return json({ error: "CONDUIT_S2S_SECRET is not configured with a real secret." }, 503);
+      return json(
+        { error: `CONDUIT_S2S_SECRET must be a non-placeholder secret of at least ${MIN_S2S_SECRET_LENGTH} characters.` },
+        503,
+      );
     }
     if (secret && !verifyS2sHeader(request.headers.get(S2S_HEADER) ?? undefined, secret)) {
       return json(
@@ -148,10 +159,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       );
     }
 
-    const isGatewayMode = (env.AUTH_MODE ?? "env") === "gateway";
+    const authMode = env.AUTH_MODE || "env";
+    if (authMode !== "env" && authMode !== "gateway") {
+      return json({ error: 'Invalid AUTH_MODE: expected "env" or "gateway".' }, 400);
+    }
 
     let configOverride: CwManageConfig | undefined;
-    if (isGatewayMode) {
+    if (authMode === "gateway") {
       const { config, error } = resolveGatewayConfig(
         (name) => request.headers.get(name) ?? undefined,
       );
