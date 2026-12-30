@@ -23,8 +23,8 @@
  *                                 Without a secret, MCP_ALLOW_INSECURE_DEV=1
  *                                 forces 127.0.0.1.
  *   AUTH_MODE                   - "env" (default) or "gateway" for header-based auth
- *   CONDUIT_S2S_SECRET          - Required to start HTTP. Empty and known
- *                                 placeholders refuse to start.
+ *   CONDUIT_S2S_SECRET          - HTTP requires a non-placeholder secret of
+ *                                 at least 32 characters after trimming.
  *   MCP_ALLOW_INSECURE_DEV      - Set to "1" to start HTTP without a secret.
  *                                 Listens on 127.0.0.1 only. Local development.
  *
@@ -66,6 +66,7 @@ import { KNOWN_PLACEHOLDER_SECRETS, verifyS2sHeader, S2S_HEADER } from "./s2s-ve
 import { isValidHostHeader, parseRequestTarget } from "./request-target.js";
 
 const LOOPBACK_HOST = "127.0.0.1";
+const MIN_S2S_SECRET_LENGTH = 32;
 
 const MISSING_S2S_SECRET_ERROR =
   "Refusing to start HTTP transport: CONDUIT_S2S_SECRET is empty. " +
@@ -75,6 +76,10 @@ const MISSING_S2S_SECRET_ERROR =
 
 const PLACEHOLDER_S2S_SECRET_ERROR =
   "Refusing to start HTTP transport: CONDUIT_S2S_SECRET is a known placeholder. " +
+  "Generate a secret with `openssl rand -hex 32` and set CONDUIT_S2S_SECRET to that value.";
+
+const SHORT_S2S_SECRET_ERROR =
+  `Refusing to start HTTP transport: CONDUIT_S2S_SECRET is shorter than ${MIN_S2S_SECRET_LENGTH} characters. ` +
   "Generate a secret with `openssl rand -hex 32` and set CONDUIT_S2S_SECRET to that value.";
 
 const INSECURE_DEV_WARNING =
@@ -108,6 +113,10 @@ function resolveHttpS2sSecret(): string {
   const secret = (process.env.CONDUIT_S2S_SECRET ?? "").trim();
   if (KNOWN_PLACEHOLDER_SECRETS.has(secret.toLowerCase())) {
     console.error(PLACEHOLDER_S2S_SECRET_ERROR);
+    process.exit(1);
+  }
+  if (secret && secret.length < MIN_S2S_SECRET_LENGTH) {
+    console.error(SHORT_S2S_SECRET_ERROR);
     process.exit(1);
   }
   if (secret) return secret;
